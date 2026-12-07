@@ -343,11 +343,11 @@
 
             <div class="card">
               <h3>🎵 التحكم التلقائي في 10 الموسيقات</h3>
-              <p class="hint">الموسيقى تنتقل تلقائياً من 1 إلى 10 بصيغة m4a أو عبر تحميل ملفاتك من الجهاز.</p>
+              <p class="hint">أي تشغيل أو تغيير للمقطع من هنا يتزامن تلقائياً مع الجميع عبر قاعدة البيانات.</p>
               <div class="row">
-                <select id="adminTrackSelect" onchange="adminSelectTrack(this.value)"></select>
-                <button type="button" class="btn-primary" onclick="toggleMusic()">▶️/⏸️ تشغيل/إيقاف</button>
-                <button type="button" class="btn-ghost" onclick="nextTrack()">⏭️ التالية</button>
+                <select id="adminTrackSelect" onchange="setAdminMusicControl('select', this.value)"></select>
+                <button type="button" class="btn-primary" onclick="setAdminMusicControl('toggle')">▶️/⏸️ تشغيل/إيقاف</button>
+                <button type="button" class="btn-ghost" onclick="setAdminMusicControl('next')">⏭️ التالية</button>
               </div>
               <div class="row" style="margin-bottom:0;">
                 <label class="btn-blue full-btn" style="cursor:pointer;">
