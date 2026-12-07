@@ -123,6 +123,26 @@ function updateMusicUI() {
   if (adminSel) adminSel.value = String(trackIdx);
 }
 
+window.applyCloudMusicState = function(cloudPlaying, cloudTrackIdx) {
+  const nextIdx = Math.max(0, Math.min(TRACKS.length - 1, parseInt(cloudTrackIdx, 10) || 0));
+  const shouldPlay = Boolean(cloudPlaying);
+  const trackChanged = nextIdx !== trackIdx;
+
+  trackIdx = nextIdx;
+  if (trackChanged) elapsedSec = 0;
+
+  if (shouldPlay && !isPlaying) {
+    isPlaying = true;
+    startCurrentTrack();
+  } else if (shouldPlay && trackChanged) {
+    startCurrentTrack();
+  } else if (!shouldPlay && isPlaying) {
+    isPlaying = false;
+    stopCurrentSound();
+  }
+  updateMusicUI();
+};
+
 window.syncAdminTrackSelect = function() {
   const adminSel = document.getElementById("adminTrackSelect");
   if (!adminSel) return;

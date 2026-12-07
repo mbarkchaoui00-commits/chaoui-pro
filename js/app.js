@@ -16,6 +16,8 @@ const DEFAULT_STATE = {
   chatEnabled: true,
   registrationOpen: true,
   rulesVisible: true,
+  musicPlaying: false,
+  musicTrackIdx: 0,
   rulesText:
     "1. احترام المنظم وجميع اللاعبين داخل وخارج الملعب.\n" +
     "2. إدخال النتائج الصحيحة في الوقت المحدد واعتمادها من المنظم.\n" +
@@ -99,6 +101,8 @@ function normalizeState(raw) {
     updateMode: Boolean(raw.updateMode),
     chatEnabled: raw.chatEnabled !== undefined ? Boolean(raw.chatEnabled) : true,
     rulesVisible: raw.rulesVisible !== undefined ? Boolean(raw.rulesVisible) : true,
+    musicPlaying: Boolean(raw.musicPlaying),
+    musicTrackIdx: Number.isInteger(raw.musicTrackIdx) ? raw.musicTrackIdx : 0,
     rulesText: typeof raw.rulesText === "string" && raw.rulesText.trim() ? raw.rulesText : base.rulesText,
     news: Array.isArray(raw.news) ? raw.news : base.news,
     alerts: raw.alerts && typeof raw.alerts === "object" ? raw.alerts : {},
@@ -160,7 +164,6 @@ function setSyncStatus(text, isOk = true) {
   el.style.color = isOk ? "var(--accent)" : "var(--warn)";
 }
 
-// مقدمة 4 ثوانٍ في البداية
 window.skipIntroSplash = function() {
   const splash = document.getElementById("introSplash");
   if (!splash) return;
@@ -171,6 +174,38 @@ window.skipIntroSplash = function() {
 setTimeout(() => {
   window.skipIntroSplash();
 }, 4000);
+
+window.setAdminMusicControl = function(action, selectedIdx = null) {
+  const currentIdx = Number(state.musicTrackIdx || 0);
+  if (action === "toggle") {
+    state.musicPlaying = !state.musicPlaying;
+  } else if (action === "play") {
+    state.musicPlaying = true;
+  } else if (action === "stop") {
+    state.musicPlaying = false;
+  } else if (action === "next") {
+    state.musicTrackIdx = (currentIdx + 1) % 10;
+    state.musicPlaying = true;
+  } else if (action === "select" && selectedIdx !== null) {
+    state.musicTrackIdx = Math.max(0, Math.min(9, parseInt(selectedIdx, 10) || 0));
+    state.musicPlaying = true;
+  }
+  addLog(`تحكم المنظم في الموسيقى (${action}) — المقطع #${state.musicTrackIdx + 1}.`);
+  saveState();
+};
+
+function unlockAutoMusicOnFirstTouch() {
+  const handler = () => {
+    if (state.musicPlaying && typeof window.applyCloudMusicState === "function") {
+      window.applyCloudMusicState(true, state.musicTrackIdx);
+    }
+    document.removeEventListener("pointerdown", handler);
+    document.removeEventListener("keydown", handler);
+  };
+  document.addEventListener("pointerdown", handler, { once: true });
+  document.addEventListener("keydown", handler, { once: true });
+}
+unlockAutoMusicOnFirstTouch();
 
 subscribeTournamentData((cloudData) => {
   if (cloudData === null) {
@@ -397,7 +432,6 @@ window.registerPlayer = function() {
   saveState();
 };
 
-// ضغط وتصغير صورة البروفايل تلقائياً من الهاتف
 window.handleAvatarUpload = function(fileInput, targetPlayerCode) {
   const file = fileInput && fileInput.files && fileInput.files[0];
   if (!file) return;
@@ -811,7 +845,6 @@ function computeStandings(groupName) {
   return Object.values(stats).sort((x, y) => y.pts - x.pts || (y.gf - y.ga) - (x.gf - x.ga) || y.gf - x.gf);
 }
 
-// لعبة تسلية خفيفة في صفحة اللاعب وتحطيم الرقم القياسي في الشاشة الرئيسية
 function stopMiniGame() {
   if (gameLoopId) {
     cancelAnimationFrame(gameLoopId);
@@ -857,7 +890,6 @@ window.startMiniGame = function(playerCode) {
     if (!gameState) return;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-    // أرضية ملعب بسيطة
     ctx.strokeStyle = "rgba(255,255,255,0.12)";
     ctx.strokeRect(12, 12, canvas.width - 24, canvas.height - 24);
     ctx.beginPath();
@@ -905,13 +937,11 @@ window.startMiniGame = function(playerCode) {
       }
     }
 
-    // لاعب الملعب
     ctx.fillStyle = "#3b82f6";
     ctx.beginPath();
     ctx.roundRect(gameState.playerX - 24, canvas.height - 34, 48, 14, 7);
     ctx.fill();
 
-    // عداد النقاط
     ctx.fillStyle = "#ffffff";
     ctx.font = "bold 15px Tahoma";
     ctx.fillText(`النقاط: ${gameState.score}`, 22, 32);
@@ -998,6 +1028,10 @@ function renderAll() {
     ? state.players.find(x => x.code === currentUser.playerCode)
     : null;
 
+  if (typeof window.applyCloudMusicState === "function") {
+    window.applyCloudMusicState(state.musicPlaying, state.musicTrackIdx);
+  }
+
   document.title = `${state.tournamentName} - Chaoui-Pro`;
   document.getElementById("headerTournamentTitle").textContent = state.tournamentName;
   document.getElementById("introTournamentTitle").textContent = state.tournamentName;
@@ -1040,7 +1074,6 @@ function renderAll() {
   document.getElementById("regFormFields").classList.toggle("hidden", !state.registrationOpen);
   document.getElementById("tabAdminBtn").classList.toggle("hidden", !isAdmin);
 
-  // لوحة الرقم القياسي في الصفحة الرئيسية
   const rec = state.highScoreRecord || {};
   const recEl = document.getElementById("homeRecordBanner");
   if (recEl) {
@@ -1080,7 +1113,6 @@ function renderAll() {
     <span class="stat-pill">💬 المراسلات: <b>${state.chatEnabled ? "مفعلة" : "متوقفة"}</b></span>
   `;
 
-  // صفحة اللاعب المتكاملة
   const pWork = document.getElementById("playerWorkspace");
   if (activePlayer) {
     const p = activePlayer;
@@ -1278,7 +1310,6 @@ function renderAll() {
     `;
   }
 
-  // المجموعات مع صورة واسم كل لاعب
   document.getElementById("groupsContainer").innerHTML = ["A", "B"].map(g => {
     const rows = computeStandings(g);
     return `
