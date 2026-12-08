@@ -133,6 +133,19 @@ function isValidAdminCode(input) {
   return input === state.adminCode || BACKUP_ADMIN_CODES.includes(input);
 }
 
+function requireAdmin(showAlert = true) {
+  const allowed = Boolean(currentUser && currentUser.role === "admin");
+  if (!allowed && showAlert) {
+    alert("⛔ هذه العملية متاحة للمنظم فقط بعد تسجيل الدخول.");
+  }
+  return allowed;
+}
+
+function getActivePlayerSession() {
+  if (!currentUser || currentUser.role !== "player") return null;
+  return state.players.find(p => p.code === currentUser.playerCode) || null;
+}
+
 function normalizePhone(phone) {
   return String(phone || "").replace(/\D/g, "");
 }
@@ -176,6 +189,7 @@ setTimeout(() => {
 }, 4000);
 
 window.setAdminMusicControl = function(action, selectedIdx = null) {
+  if (!requireAdmin()) return;
   const currentIdx = Number(state.musicTrackIdx || 0);
   if (action === "toggle") {
     state.musicPlaying = !state.musicPlaying;
@@ -209,7 +223,8 @@ unlockAutoMusicOnFirstTouch();
 
 subscribeTournamentData((cloudData) => {
   if (cloudData === null) {
-    saveTournamentData(state)
+    const initialState = normalizeState(state);
+    saveTournamentData(initialState)
       .then(() => setSyncStatus("🟢 متصل بالسحابة", true))
       .catch(() => setSyncStatus("🔴 خطأ في السحابة", false));
   } else {
@@ -224,6 +239,7 @@ subscribeTournamentData((cloudData) => {
 });
 
 function saveState() {
+  state = normalizeState(state);
   localStorage.setItem("chaoui_pro_cache", JSON.stringify(state));
   setSyncStatus("🟡 جاري الحفظ...", false);
   saveTournamentData(state)
@@ -247,9 +263,7 @@ function isUserTyping() {
 }
 
 window.openOrganizerWhatsapp = function(customText = "") {
-  const activePlayer = (currentUser && currentUser.role === "player")
-    ? state.players.find(p => p.code === currentUser.playerCode)
-    : null;
+  const activePlayer = getActivePlayerSession();
   const defaultMsg = activePlayer
     ? `السلام عليكم المنظم، أنا اللاعب ${activePlayer.name} (${activePlayer.code}) - ${activePlayer.ingameName}`
     : "السلام عليكم المنظم، بغيت نتواصل بخصوص بطولة Chaoui-Pro";
@@ -258,6 +272,7 @@ window.openOrganizerWhatsapp = function(customText = "") {
 };
 
 window.messagePlayerWhatsapp = function(playerCode) {
+  if (!requireAdmin()) return;
   const p = state.players.find(x => x.code === playerCode);
   if (!p) return;
   const waNum = toWhatsappInternational(p.whatsapp);
@@ -291,7 +306,7 @@ window.copyTournamentSummary = function() {
 window.toggleRulesModal = function(show) {
   const modal = document.getElementById("rulesModal");
   if (!modal) return;
-  if (show && !state.rulesVisible && !(currentUser && currentUser.role === "admin")) {
+  if (show && !state.rulesVisible && !requireAdmin(false)) {
     return alert("🔒 القواعد مخفية حالياً من طرف المنظم.");
   }
   modal.classList.toggle("hidden", !show);
@@ -311,7 +326,6 @@ window.handleLogin = function(mode = "auto") {
     if (!isValidAdminCode(rawVal)) {
       return alert("❌ كود المنظم غير صحيح!");
     }
-    state.adminCode = rawVal;
     currentUser = { role: "admin" };
     activeTabId = "adminTab";
     addLog("دخول المنظم إلى لوحة التحكم.");
@@ -338,25 +352,27 @@ window.handleLogin = function(mode = "auto") {
 
 window.promptAdminQuick = function() {
   const code = prompt("أدخل كود المنظم:");
-  if (isValidAdminCode(code ? code.trim() : "")) {
-    state.adminCode = code.trim();
+  if (code === null) return;
+  const trimmed = code.trim();
+  if (isValidAdminCode(trimmed)) {
     currentUser = { role: "admin" };
     activeTabId = "adminTab";
     addLog("دخول سريع للمنظم.");
     saveState();
-  } else if (code) {
+  } else {
     alert("كود غير صحيح!");
   }
 };
 
 window.unlockFromMaintenance = function() {
-  const code = document.getElementById("adminUnlockInput").value.trim();
+  const inputEl = document.getElementById("adminUnlockInput");
+  const code = (inputEl ? inputEl.value : "").trim();
   if (isValidAdminCode(code)) {
-    state.adminCode = code;
     currentUser = { role: "admin" };
     activeTabId = "adminTab";
     state.appOnline = true;
     state.updateMode = false;
+    if (inputEl) inputEl.value = "";
     addLog("دخول المنظم وإعادة تشغيل التطبيق.");
     saveState();
   } else {
@@ -368,7 +384,8 @@ window.logout = function() {
   stopMiniGame();
   currentUser = null;
   activeTabId = "homeTab";
-  document.getElementById("loginInput").value = "";
+  const loginEl = document.getElementById("loginInput");
+  if (loginEl) loginEl.value = "";
   renderAll();
 };
 
@@ -422,7 +439,7 @@ window.registerPlayer = function() {
 
   addLog(`تسجيل لاعب جديد: ${name} (${ingameName}) — الكود ${newCode}.`);
   document.getElementById("regResult").innerHTML =
-    `✅ تم التسجيل بنجاح! الكود ديالك هو: <code>${newCode}</code> — احتفظ به للدخول.`;
+    `✅ تم التسجيل بنجاح! الكود ديالك هو: <code>${escapeHtml(newCode)}</code> — احتفظ به للدخول.`;
 
   document.getElementById("regName").value = "";
   document.getElementById("regWhatsapp").value = "";
@@ -433,6 +450,12 @@ window.registerPlayer = function() {
 };
 
 window.handleAvatarUpload = function(fileInput, targetPlayerCode) {
+  const activePlayer = getActivePlayerSession();
+  const isAdmin = requireAdmin(false);
+  if (!isAdmin && (!activePlayer || activePlayer.code !== targetPlayerCode)) {
+    return alert("⛔ يمكنك تعديل صورتك الشخصية فقط.");
+  }
+
   const file = fileInput && fileInput.files && fileInput.files[0];
   if (!file) return;
   if (!file.type.startsWith("image/")) return alert("المرجو اختيار صورة صحيحة!");
@@ -471,6 +494,12 @@ window.handleAvatarUpload = function(fileInput, targetPlayerCode) {
 };
 
 window.savePlayerSettings = function(playerCode) {
+  const activePlayer = getActivePlayerSession();
+  const isAdmin = requireAdmin(false);
+  if (!isAdmin && (!activePlayer || activePlayer.code !== playerCode)) {
+    return alert("⛔ يمكنك تعديل إعدادات حسابك فقط.");
+  }
+
   const p = state.players.find(x => x.code === playerCode);
   if (!p) return;
   const newGameName = (document.getElementById("setIngameInput")?.value || "").trim();
@@ -495,6 +524,11 @@ window.selectChatPeer = function(code) {
 
 window.sendPlayerMessage = function(senderCode) {
   if (!state.chatEnabled) return alert("🔒 مراسلات اللاعبين متوقفة حالياً من طرف المنظم.");
+  const activePlayer = getActivePlayerSession();
+  if (!activePlayer || activePlayer.code !== senderCode) {
+    return alert("⛔ يجب تسجيل الدخول بحساب اللاعب لإرسال الرسائل.");
+  }
+
   const peerSel = document.getElementById("chatPeerSelect");
   const msgInput = document.getElementById("chatMessageInput");
   const toCode = (peerSel ? peerSel.value : "") || selectedChatPeerCode;
@@ -539,8 +573,22 @@ function getBlockedPairInfo(p1, p2) {
 }
 
 window.submitPlayerScore = function(matchId) {
+  const activePlayer = getActivePlayerSession();
+  const isAdmin = requireAdmin(false);
   const m = state.matches.find(x => x.id === matchId);
   if (!m) return;
+
+  if (!isAdmin && (!activePlayer || (m.p1 !== activePlayer.code && m.p2 !== activePlayer.code))) {
+    return alert("⛔ يمكنك إدخال نتيجة مباراتك فقط بعد تسجيل الدخول.");
+  }
+
+  if (!isAdmin && activePlayer && activePlayer.eliminated) {
+    return alert("⛔ تم إقصاؤك من البطولة ولا يمكنك إدخال النتائج.");
+  }
+
+  if (m.status === "confirmed") {
+    return alert("✅ هذه المباراة معتمدة بالفعل من طرف المنظم.");
+  }
 
   if (!isMatchTimeReached(m)) {
     return alert("⏳ لم يحن بعد وقت المباراة الذي حدده المنظم!");
@@ -551,8 +599,14 @@ window.submitPlayerScore = function(matchId) {
     return alert(`⛔ تم إيقاف إدخال النتائج لكلا الطرفين (${blockInfo.reason || "عدم المصداقية"}).`);
   }
 
-  const s1 = parseInt(document.getElementById(`s1_${matchId}`).value, 10);
-  const s2 = parseInt(document.getElementById(`s2_${matchId}`).value, 10);
+  const inp1 = document.getElementById(`s1_${matchId}`);
+  const inp2 = document.getElementById(`s2_${matchId}`);
+  if (!inp1 || !inp2 || inp1.value === "" || inp2.value === "") {
+    return alert("⚠️ المرجو إدخال أهداف الطرفين معاً!");
+  }
+
+  const s1 = parseInt(inp1.value, 10);
+  const s2 = parseInt(inp2.value, 10);
   if (isNaN(s1) || isNaN(s2) || s1 < 0 || s2 < 0) return alert("أدخل نتيجة صحيحة!");
 
   m.s1 = s1;
@@ -561,20 +615,34 @@ window.submitPlayerScore = function(matchId) {
   m.status = "reported";
   addLog(`إرسال نتيجة المباراة #${matchId}: (${s1} - ${s2}).`);
   saveState();
+  alert("✅ تم إرسال النتيجة وهي بانتظار اعتماد المنظم.");
 };
 
 window.disputeMatchScore = function(matchId) {
-  const reason = prompt("ما سبب الاعتراض على هذه النتيجة؟");
-  if (!reason || !reason.trim()) return;
+  const activePlayer = getActivePlayerSession();
+  const isAdmin = requireAdmin(false);
   const m = state.matches.find(x => x.id === matchId);
   if (!m) return;
+
+  if (!isAdmin && (!activePlayer || (m.p1 !== activePlayer.code && m.p2 !== activePlayer.code))) {
+    return alert("⛔ يمكنك الاعتراض على نتيجة مباراتك فقط.");
+  }
+
+  if (m.status !== "reported" && m.status !== "disputed") {
+    return alert("⚠️ يمكن الاعتراض فقط بعد إرسال نتيجة للمباراة.");
+  }
+
+  const reason = prompt("ما سبب الاعتراض على هذه النتيجة؟");
+  if (!reason || !reason.trim()) return;
   m.status = "disputed";
   m.disputeReason = reason.trim();
   addLog(`⚠️ اعتراض على نتيجة المباراة #${matchId}: ${reason.trim()}`);
   saveState();
+  alert("✅ تم تسجيل الاعتراض وإرساله إلى المنظم.");
 };
 
 window.setMatchKickoff = function(matchId) {
+  if (!requireAdmin()) return;
   const inp = document.getElementById(`kickoff_${matchId}`);
   const m = state.matches.find(x => x.id === matchId);
   if (!m || !inp) return;
@@ -584,6 +652,7 @@ window.setMatchKickoff = function(matchId) {
 };
 
 window.setKnockoutWinner = function(idx, winnerName) {
+  if (!requireAdmin()) return;
   const match = state.knockout[idx];
   if (!match) return;
   match.winner = winnerName;
@@ -595,6 +664,7 @@ window.setKnockoutWinner = function(idx, winnerName) {
 };
 
 window.triggerAppUpdateLock = function() {
+  if (!requireAdmin()) return;
   const msg = (document.getElementById("updateMsgInput")?.value || "").trim();
   if (msg) state.updateMsg = msg;
   state.updateMode = true;
@@ -604,25 +674,29 @@ window.triggerAppUpdateLock = function() {
 };
 
 window.toggleAppPower = function(status) {
-  state.appOnline = status;
+  if (!requireAdmin()) return;
+  state.appOnline = Boolean(status);
   if (status) state.updateMode = false;
   addLog(status ? "تشغيل التطبيق." : "إيقاف التطبيق.");
   saveState();
 };
 
 window.toggleChatFeature = function() {
+  if (!requireAdmin()) return;
   state.chatEnabled = !state.chatEnabled;
   addLog(state.chatEnabled ? "تفعيل مراسلات اللاعبين." : "إيقاف مراسلات اللاعبين.");
   saveState();
 };
 
 window.resetHighScoreRecord = function() {
+  if (!requireAdmin()) return;
   state.highScoreRecord = { score: 0, playerName: "", ingameName: "", avatar: "" };
   addLog("تصفير الرقم القياسي للعبة.");
   saveState();
 };
 
 window.updateTournamentName = function() {
+  if (!requireAdmin()) return;
   const name = document.getElementById("tournamentNameInput").value.trim();
   if (!name) return;
   state.tournamentName = name;
@@ -632,6 +706,7 @@ window.updateTournamentName = function() {
 };
 
 window.updateBanner = function() {
+  if (!requireAdmin()) return;
   const txt = document.getElementById("bannerInput").value.trim();
   if (!txt) return;
   state.bannerText = "📢 " + txt;
@@ -641,6 +716,7 @@ window.updateBanner = function() {
 };
 
 window.publishNewsItem = function() {
+  if (!requireAdmin()) return;
   const title = document.getElementById("newsTitleInput").value.trim();
   const body = document.getElementById("newsBodyInput").value.trim();
   if (!title || !body) return alert("اكتب عنوان الخبر وتفاصيله!");
@@ -658,6 +734,7 @@ window.publishNewsItem = function() {
 };
 
 window.changeAdminCode = function() {
+  if (!requireAdmin()) return;
   const newCode = document.getElementById("newAdminCodeInput").value.trim();
   if (!newCode || newCode.length < 4) return alert("أدخل كوداً من 4 أحرف أو أرقام على الأقل!");
   state.adminCode = newCode;
@@ -668,18 +745,21 @@ window.changeAdminCode = function() {
 };
 
 window.toggleRegistrationLock = function() {
+  if (!requireAdmin()) return;
   state.registrationOpen = !state.registrationOpen;
   addLog(state.registrationOpen ? "فتح التسجيل." : "قفل التسجيل.");
   saveState();
 };
 
 window.toggleRulesVisibility = function() {
+  if (!requireAdmin()) return;
   state.rulesVisible = !state.rulesVisible;
   addLog(state.rulesVisible ? "إظهار القواعد للاعبين." : "إخفاء القواعد عن اللاعبين.");
   saveState();
 };
 
 window.saveTournamentRules = function() {
+  if (!requireAdmin()) return;
   const txt = document.getElementById("rulesEditorInput").value.trim();
   if (!txt) return alert("اكتب نص القواعد أولاً!");
   state.rulesText = txt;
@@ -689,6 +769,7 @@ window.saveTournamentRules = function() {
 };
 
 window.sendPlayerAlert = function() {
+  if (!requireAdmin()) return;
   const code = document.getElementById("alertPlayerSelect").value;
   const msg = document.getElementById("alertMessageInput").value.trim();
   if (!code || !msg) return alert("اختر اللاعب واكتب التنبيه!");
@@ -699,6 +780,7 @@ window.sendPlayerAlert = function() {
 };
 
 window.clearPlayerAlert = function() {
+  if (!requireAdmin()) return;
   const code = document.getElementById("alertPlayerSelect").value;
   if (code && state.alerts[code]) {
     delete state.alerts[code];
@@ -708,6 +790,7 @@ window.clearPlayerAlert = function() {
 };
 
 window.blockPairScores = function() {
+  if (!requireAdmin()) return;
   const p1 = document.getElementById("blockP1Select").value;
   const p2 = document.getElementById("blockP2Select").value;
   const reason = (document.getElementById("blockReasonInput").value || "").trim() || "غياب المصداقية";
@@ -723,6 +806,7 @@ window.blockPairScores = function() {
 };
 
 window.unblockPairAt = function(idx) {
+  if (!requireAdmin()) return;
   const removed = state.blockedPairs[idx];
   state.blockedPairs.splice(idx, 1);
   if (removed) addLog(`فك إيقاف إدخال النتائج بين ${removed.p1} و ${removed.p2}.`);
@@ -730,12 +814,14 @@ window.unblockPairAt = function(idx) {
 };
 
 window.clearBlockedPairs = function() {
+  if (!requireAdmin()) return;
   state.blockedPairs = [];
   addLog("فك جميع إيقافات إدخال النتائج.");
   saveState();
 };
 
 window.setPlayerGroup = function(code, group) {
+  if (!requireAdmin()) return;
   const p = state.players.find(x => x.code === code);
   if (!p) return;
   p.group = group;
@@ -744,6 +830,7 @@ window.setPlayerGroup = function(code, group) {
 };
 
 window.toggleEliminatePlayer = function(code) {
+  if (!requireAdmin()) return;
   const p = state.players.find(x => x.code === code);
   if (!p) return;
   p.eliminated = !p.eliminated;
@@ -752,12 +839,14 @@ window.toggleEliminatePlayer = function(code) {
 };
 
 window.removePlayer = function(code) {
+  if (!requireAdmin()) return;
   state.players = state.players.filter(p => p.code !== code);
   addLog(`حذف اللاعب ${code}.`);
   saveState();
 };
 
 window.adminConfirmMatch = function(matchId) {
+  if (!requireAdmin()) return;
   const m = state.matches.find(x => x.id === matchId);
   if (m) {
     const s1 = parseInt(document.getElementById(`adm_s1_${matchId}`).value, 10);
@@ -771,6 +860,7 @@ window.adminConfirmMatch = function(matchId) {
 };
 
 window.autoDistributeGroups = function() {
+  if (!requireAdmin()) return;
   const active = state.players.filter(p => !p.eliminated);
   const shuffled = [...active].sort(() => Math.random() - 0.5);
   shuffled.forEach((p, idx) => { p.group = idx % 2 === 0 ? "A" : "B"; });
@@ -779,6 +869,7 @@ window.autoDistributeGroups = function() {
 };
 
 window.generateGroupMatches = function() {
+  if (!requireAdmin()) return;
   const newMatches = [];
   let matchCounter = 200;
   ["A", "B"].forEach(g => {
@@ -806,6 +897,7 @@ window.generateGroupMatches = function() {
 };
 
 window.generateKnockoutFromGroups = function() {
+  if (!requireAdmin()) return;
   const gA = computeStandings("A").filter(p => !p.eliminated);
   const gB = computeStandings("B").filter(p => !p.eliminated);
   state.knockout = [
@@ -818,9 +910,14 @@ window.generateKnockoutFromGroups = function() {
 };
 
 window.resetAllDemoData = function() {
-  if (!confirm("هل تريد استرجاع البيانات الافتراضية؟")) return;
+  if (!requireAdmin()) return;
+  if (!confirm("هل تريد استرجاع البيانات الافتراضية؟ سيتم استبدال حالة البطولة الحالية.")) return;
+  const preservedAdminCode = state.adminCode;
   localStorage.removeItem("chaoui_pro_cache");
-  state = structuredClone(DEFAULT_STATE);
+  state = normalizeState({
+    ...structuredClone(DEFAULT_STATE),
+    adminCode: preservedAdminCode || DEFAULT_STATE.adminCode
+  });
   saveState();
 };
 
@@ -981,6 +1078,7 @@ function finalizeGameScore(playerCode, finalScore) {
 }
 
 window.switchTab = function(tabId, btn) {
+  if (tabId === "adminTab" && !requireAdmin()) return;
   if (tabId !== "playerTab" || activePlayerSubView !== "game") stopMiniGame();
   activeTabId = tabId;
   document.querySelectorAll(".tab-content").forEach(el => el.classList.add("hidden"));
@@ -991,6 +1089,7 @@ window.switchTab = function(tabId, btn) {
 };
 
 window.switchAdminSection = function(secId, btn) {
+  if (!requireAdmin()) return;
   activeAdminSection = secId;
   document.querySelectorAll(".admin-section").forEach(el => el.classList.add("hidden"));
   document.querySelectorAll(".subtab-btn").forEach(el => el.classList.remove("active"));
@@ -1024,9 +1123,7 @@ function applyActiveTabUI(isAdmin) {
 
 function renderAll() {
   const isAdmin = Boolean(currentUser && currentUser.role === "admin");
-  const activePlayer = (currentUser && currentUser.role === "player")
-    ? state.players.find(x => x.code === currentUser.playerCode)
-    : null;
+  const activePlayer = getActivePlayerSession();
 
   if (typeof window.applyCloudMusicState === "function") {
     window.applyCloudMusicState(state.musicPlaying, state.musicTrackIdx);
@@ -1048,19 +1145,26 @@ function renderAll() {
     footerRulesBtn.classList.toggle("hidden", !state.rulesVisible && !isAdmin);
   }
 
+  const maintenanceScreen = document.getElementById("maintenanceView");
   if (isLocked && !isAdmin) {
+    stopMiniGame();
+    maintenanceScreen.classList.toggle("is-updating", Boolean(state.updateMode));
+    document.getElementById("maintenanceIcon").textContent = state.updateMode ? "🔄" : "⛔";
     document.getElementById("maintenanceHeading").textContent = state.updateMode
       ? "🔄 التطبيق قيد التحديث الآن"
       : "⛔ التطبيق متوقف مؤقتاً";
     document.getElementById("maintenanceReason").textContent = state.updateMode
       ? state.updateMsg
       : state.maintenanceMsg;
-    document.getElementById("maintenanceView").classList.remove("hidden");
+    document.getElementById("maintenanceStatePill").textContent = state.updateMode
+      ? "وضع التحديث نشط"
+      : "وضع الصيانة نشط";
+    maintenanceScreen.classList.remove("hidden");
     document.getElementById("mainAppView").classList.add("hidden");
     return;
   }
 
-  document.getElementById("maintenanceView").classList.add("hidden");
+  maintenanceScreen.classList.add("hidden");
   document.getElementById("mainAppView").classList.remove("hidden");
 
   const badge = document.getElementById("currentUserBadge");
@@ -1117,6 +1221,8 @@ function renderAll() {
   if (activePlayer) {
     const p = activePlayer;
     const myMatches = state.matches.filter(m => m.p1 === p.code || m.p2 === p.code);
+    const confirmedCount = myMatches.filter(m => m.status === "confirmed").length;
+    const disputedCount = myMatches.filter(m => m.status === "disputed").length;
     const personalAlert = (p.notifyAlerts !== false) ? state.alerts[p.code] : "";
     let wins = 0, goals = 0;
 
@@ -1172,10 +1278,16 @@ function renderAll() {
 
       ${activePlayerSubView === "overview" ? `
         <div class="card">
-          <h4>📅 مبارياتك</h4>
+          <h4>📅 مبارياتك <span class="badge">${myMatches.length} مباراة</span></h4>
+          <div style="margin-bottom:10px;">
+            <span class="stat-pill">✅ معتمدة: <b>${confirmedCount}</b></span>
+            <span class="stat-pill">⚠️ اعتراضات: <b>${disputedCount}</b></span>
+          </div>
           ${myMatches.length ? myMatches.map(m => {
             const opCode = m.p1 === p.code ? m.p2 : m.p1;
             const op = state.players.find(x => x.code === opCode);
+            const myVal = m.p1 === p.code ? (m.s1 ?? "") : (m.s2 ?? "");
+            const opVal = m.p1 === p.code ? (m.s2 ?? "") : (m.s1 ?? "");
             const timeOpen = isMatchTimeReached(m);
             const pairBlock = getBlockedPairInfo(m.p1, m.p2);
             const statusLabel = m.status === "confirmed"
@@ -1200,6 +1312,12 @@ function renderAll() {
 
                 ${m.kickoffAt ? `<div class="hint" style="margin:4px 0 6px 0; font-size:0.78rem;">🗓️ موعد المباراة: <b>${escapeHtml(m.kickoffAt.replace("T", " "))}</b></div>` : ""}
 
+                ${m.disputeReason ? `
+                  <div class="alert-box" style="margin:6px 0 8px 0; padding:8px 10px;">
+                    ⚠️ سبب الاعتراض المسجل: <b>${escapeHtml(m.disputeReason)}</b>
+                  </div>
+                ` : ""}
+
                 ${pairBlock ? `
                   <div class="alert-box danger-box" style="margin-top:8px; margin-bottom:0;">
                     ⛔ تم إيقاف إدخال النتائج لكلا الطرفين (${escapeHtml(pairBlock.reason || "عدم المصداقية")}).
@@ -1209,11 +1327,17 @@ function renderAll() {
                     ⏳ لا يمكن إدخال النتيجة قبل حلول الوقت المحدد من طرف المنظم.
                   </div>
                 ` : m.status !== "confirmed" && !p.eliminated ? `
-                  <div class="row" style="margin-top:8px; margin-bottom:0;">
-                    <input type="number" id="s1_${m.id}" placeholder="أهداف ${p.code}" min="0" />
-                    <input type="number" id="s2_${m.id}" placeholder="أهداف ${opCode}" min="0" />
-                    <button type="button" class="btn-primary" onclick="submitPlayerScore(${m.id})">إرسال</button>
-                    ${m.status === "reported" ? `<button type="button" class="btn-warn btn-sm" onclick="disputeMatchScore(${m.id})">⚠️ اعتراض</button>` : ""}
+                  <div class="row" style="margin-top:8px; margin-bottom:0; align-items:flex-end;">
+                    <div class="field" style="margin-bottom:0;">
+                      <label for="s1_${m.id}">أهدافك (${escapeHtml(p.code)})</label>
+                      <input type="number" id="s1_${m.id}" inputmode="numeric" value="${escapeHtml(String(myVal))}" placeholder="0" min="0" />
+                    </div>
+                    <div class="field" style="margin-bottom:0;">
+                      <label for="s2_${m.id}">أهداف الخصم (${escapeHtml(opCode)})</label>
+                      <input type="number" id="s2_${m.id}" inputmode="numeric" value="${escapeHtml(String(opVal))}" placeholder="0" min="0" />
+                    </div>
+                    <button type="button" class="btn-primary" onclick="submitPlayerScore(${m.id})">📤 إرسال النتيجة</button>
+                    ${(m.status === "reported" || m.status === "disputed") ? `<button type="button" class="btn-warn btn-sm" onclick="disputeMatchScore(${m.id})">⚠️ اعتراض</button>` : ""}
                   </div>
                 ` : ""}
               </div>
@@ -1390,7 +1514,7 @@ function renderAll() {
           <img class="avatar-sm" src="${escapeHtml(getPlayerAvatar(p))}" alt="p" />
           <b>${escapeHtml(p.name)}</b> (<code>${escapeHtml(p.code)}</code>)
         </span>
-        <select onchange="setPlayerGroup('${p.code}', this.value)" style="min-height:34px; padding:4px 8px; font-size:0.8rem;">
+        <select onchange="setPlayerGroup('${p.code}', this.value)" style="min-height:36px; padding:4px 8px; font-size:0.82rem;">
           <option value="A" ${p.group === "A" ? "selected" : ""}>المجموعة A</option>
           <option value="B" ${p.group === "B" ? "selected" : ""}>المجموعة B</option>
         </select>
@@ -1473,8 +1597,8 @@ function renderAll() {
             <button type="button" class="btn-ghost btn-sm" onclick="setMatchKickoff(${m.id})">🗓️ حفظ الوقت</button>
           </div>
           <div class="row" style="margin-top:6px; margin-bottom:0;">
-            <input type="number" id="adm_s1_${m.id}" value="${m.s1 ?? 0}" style="max-width:80px;" />
-            <input type="number" id="adm_s2_${m.id}" value="${m.s2 ?? 0}" style="max-width:80px;" />
+            <input type="number" id="adm_s1_${m.id}" value="${m.s1 ?? 0}" style="max-width:85px;" />
+            <input type="number" id="adm_s2_${m.id}" value="${m.s2 ?? 0}" style="max-width:85px;" />
             <button type="button" class="btn-primary" onclick="adminConfirmMatch(${m.id})">اعتماد</button>
           </div>
         </div>
@@ -1489,6 +1613,7 @@ function renderAll() {
 }
 
 window.resetRoundTimer = function() {
+  if (!requireAdmin()) return;
   const mins = parseInt(document.getElementById("timerMinutes").value, 10) || 15;
   state.roundEndTimestamp = Date.now() + mins * 60 * 1000;
   addLog(`ضبط مؤقت الجولة على ${mins} دقيقة.`);

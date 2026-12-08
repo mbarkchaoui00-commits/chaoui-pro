@@ -2,7 +2,7 @@
 <html lang="ar" dir="rtl">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Chaoui-Pro - نظام تنظيم بطولة PES</title>
   <link rel="stylesheet" href="css/style.css" />
 </head>
@@ -43,11 +43,16 @@
 
   <div class="container">
     <!-- شاشة الصيانة أو التحديث -->
-    <div id="maintenanceView" class="maintenance-screen hidden">
-      <h1 id="maintenanceHeading" style="color:var(--danger); margin:0 0 10px 0; font-size:1.65rem;">⛔ التطبيق متوقف مؤقتاً</h1>
-      <p id="maintenanceReason" class="hint" style="font-size:1rem;">جاري التحديث من طرف المنظم... المرجو الانتظار.</p>
-      <div class="row" style="max-width:380px; margin:18px auto 0 auto;">
-        <input type="password" id="adminUnlockInput" placeholder="دخول المنظم — أدخل الكود..." />
+    <div id="maintenanceView" class="maintenance-screen hidden" aria-live="polite">
+      <div class="maintenance-icon" id="maintenanceIcon">🔄</div>
+      <h1 id="maintenanceHeading" style="color:var(--danger); margin:0 0 10px 0; font-size:1.5rem;">⛔ التطبيق متوقف مؤقتاً</h1>
+      <p id="maintenanceReason" class="hint" style="font-size:0.98rem; max-width:460px; margin:0 auto;">جاري التحديث من طرف المنظم... المرجو الانتظار.</p>
+      <div class="maintenance-status-row">
+        <span class="badge" id="maintenanceStatePill">وضع الصيانة / التحديث</span>
+        <button type="button" class="btn-wa btn-sm" onclick="openOrganizerWhatsapp()">💬 مراسلة المنظم</button>
+      </div>
+      <div class="row" style="max-width:390px; margin:18px auto 0 auto;">
+        <input type="password" id="adminUnlockInput" autocomplete="current-password" placeholder="دخول المنظم — أدخل الكود..." />
         <button type="button" class="btn-primary" onclick="unlockFromMaintenance()">دخول المنظم</button>
       </div>
     </div>
@@ -70,11 +75,11 @@
             <div class="row">
               <div class="field">
                 <label for="regName">سميتك (الاسم الكامل)</label>
-                <input type="text" id="regName" placeholder="مثال: ياسين الشاوي" />
+                <input type="text" id="regName" autocomplete="name" placeholder="مثال: ياسين الشاوي" />
               </div>
               <div class="field">
                 <label for="regWhatsapp">نمرة تاع واتساب (حقيقية وغير مكررة)</label>
-                <input type="tel" id="regWhatsapp" placeholder="مثال: 0712345678" />
+                <input type="tel" id="regWhatsapp" inputmode="tel" autocomplete="tel" placeholder="مثال: 0712345678" />
               </div>
             </div>
 
