@@ -2,17 +2,27 @@ import { subscribeTournamentData, saveTournamentData } from "./firebase-config.j
 
 const ORGANIZER_WHATSAPP = "212713685314";
 const BACKUP_ADMIN_CODES = ["chaoui_37", "chaoui123"];
+const NEWS_EMOJIS = [
+  { key: "haha", icon: "😂", label: "ضحك" },
+  { key: "angry", icon: "😡", label: "تعصب" },
+  { key: "sad", icon: "😢", label: "حزن" },
+  { key: "like", icon: "👍", label: "إعجاب" },
+  { key: "fire", icon: "🔥", label: "دعم" }
+];
 const DEFAULT_AVATAR =
   "data:image/svg+xml;utf8," +
   encodeURIComponent(
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80"><rect width="80" height="80" rx="40" fill="#18233b"/><circle cx="40" cy="31" r="14" fill="#3b82f6"/><path d="M16 68c4-13 14-20 24-20s20 7 24 20" fill="#00e676"/></svg>`
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80"><rect width="80" height="80" rx="40" fill="#201a0c"/><circle cx="40" cy="31" r="14" fill="#f5b921"/><path d="M16 68c4-13 14-20 24-20s20 7 24 20" fill="#ffd34d"/></svg>`
   );
 
 const DEFAULT_STATE = {
   adminCode: "chaoui_37",
   tournamentName: "CHAOUI-PRO LEAGUE",
+  tournamentStage: "المجموعات",
+  scheduledUpdateAt: "",
   appOnline: true,
   updateMode: false,
+  updateEndsAt: 0,
   chatEnabled: true,
   registrationOpen: true,
   rulesVisible: true,
@@ -24,17 +34,21 @@ const DEFAULT_STATE = {
     "3. الالتزام بوقت المباراة وعدم التلاعب بالنتائج.\n" +
     "4. أي مخالفة أو غياب للمصداقية قد يؤدي للتنبيه أو إيقاف إدخال النتائج أو الإقصاء.",
   maintenanceMsg: "البطولة متوقفة مؤقتاً من طرف المنظم. سنعود بعد قليل!",
-  updateMsg: "🔄 جاري تحديث البطولة وإضافة تحسينات جديدة... المرجو الانتظار قليلاً.",
+  updateMsg: "🔄 جاري تحديث البطولة وإضافة تحسينات جديدة... سيعود التطبيق تلقائياً عند انتهاء الوقت.",
   bannerText: "📢 مرحباً بكم في بطولة Chaoui-Pro الرسمية! تواصل مع المنظم 0713685314 لأي مساعدة.",
   news: [
     {
       id: 1,
       title: "انطلاق التسجيل في بطولة Chaoui-Pro",
       body: "سجل اسمك الحقيقي، نمرة واتساب صحيحة، واسمك في اللعبة للحصول على كود المشاركة.",
-      date: "اليوم"
+      date: "اليوم",
+      targetGroup: "ALL",
+      pinned: true,
+      reactions: {}
     }
   ],
   alerts: {},
+  personalAlertsHistory: {},
   blockedPairs: [],
   messages: [],
   highScoreRecord: {
@@ -55,6 +69,7 @@ const DEFAULT_STATE = {
       group: "A",
       avatar: "",
       notifyAlerts: true,
+      suspended: false,
       eliminated: false
     },
     {
@@ -67,6 +82,7 @@ const DEFAULT_STATE = {
       group: "A",
       avatar: "",
       notifyAlerts: true,
+      suspended: false,
       eliminated: false
     }
   ],
@@ -79,6 +95,11 @@ const DEFAULT_STATE = {
       s1: 2,
       s2: 1,
       kickoffAt: "",
+      deadlineMinutes: 30,
+      autoConfirmEnabled: false,
+      reportedAt: 0,
+      proofNote: "",
+      locked: false,
       disputeReason: "",
       status: "confirmed"
     }
@@ -94,25 +115,45 @@ const DEFAULT_STATE = {
 function normalizeState(raw) {
   const base = structuredClone(DEFAULT_STATE);
   if (!raw || typeof raw !== "object") return base;
+  const normNews = Array.isArray(raw.news)
+    ? raw.news.map(n => ({
+        ...n,
+        targetGroup: n.targetGroup || "ALL",
+        pinned: Boolean(n.pinned),
+        reactions: n && n.reactions && typeof n.reactions === "object" ? n.reactions : {}
+      }))
+    : base.news;
+
   return {
     ...base,
     ...raw,
+    tournamentStage: raw.tournamentStage || base.tournamentStage,
+    scheduledUpdateAt: raw.scheduledUpdateAt || "",
     appOnline: raw.appOnline !== undefined ? Boolean(raw.appOnline) : true,
     updateMode: Boolean(raw.updateMode),
+    updateEndsAt: Number(raw.updateEndsAt || 0),
     chatEnabled: raw.chatEnabled !== undefined ? Boolean(raw.chatEnabled) : true,
     rulesVisible: raw.rulesVisible !== undefined ? Boolean(raw.rulesVisible) : true,
     musicPlaying: Boolean(raw.musicPlaying),
     musicTrackIdx: Number.isInteger(raw.musicTrackIdx) ? raw.musicTrackIdx : 0,
     rulesText: typeof raw.rulesText === "string" && raw.rulesText.trim() ? raw.rulesText : base.rulesText,
-    news: Array.isArray(raw.news) ? raw.news : base.news,
+    news: normNews,
     alerts: raw.alerts && typeof raw.alerts === "object" ? raw.alerts : {},
+    personalAlertsHistory: raw.personalAlertsHistory && typeof raw.personalAlertsHistory === "object" ? raw.personalAlertsHistory : {},
     blockedPairs: Array.isArray(raw.blockedPairs) ? raw.blockedPairs : [],
     messages: Array.isArray(raw.messages) ? raw.messages : [],
     highScoreRecord: raw.highScoreRecord && typeof raw.highScoreRecord === "object"
       ? { ...base.highScoreRecord, ...raw.highScoreRecord }
       : base.highScoreRecord,
-    players: Array.isArray(raw.players) ? raw.players : base.players,
-    matches: Array.isArray(raw.matches) ? raw.matches : base.matches,
+    players: Array.isArray(raw.players) ? raw.players.map(p => ({ ...p, suspended: Boolean(p.suspended), eliminated: Boolean(p.eliminated) })) : base.players,
+    matches: Array.isArray(raw.matches) ? raw.matches.map(m => ({
+      ...m,
+      deadlineMinutes: Number(m.deadlineMinutes || 30),
+      autoConfirmEnabled: Boolean(m.autoConfirmEnabled),
+      reportedAt: Number(m.reportedAt || 0),
+      proofNote: m.proofNote || "",
+      locked: Boolean(m.locked)
+    })) : base.matches,
     knockout: Array.isArray(raw.knockout) ? raw.knockout : base.knockout,
     logs: Array.isArray(raw.logs) ? raw.logs : base.logs
   };
@@ -123,10 +164,24 @@ let currentUser = null;
 let activeTabId = "homeTab";
 let activeAdminSection = "admGroupsSec";
 let selectedChatPeerCode = "";
-let activePlayerSubView = "overview";
+let activePlayerSubView = "dashboard";
+let matchFilterMode = "all";
+let playerCardOrder = ["focus", "history", "news", "chat", "standings", "game", "stats", "proof", "settings"];
 let rulesInitializedInEditor = false;
 let gameLoopId = null;
 let gameState = null;
+let toastTimeoutId = null;
+
+function showToast(msg) {
+  const el = document.getElementById("toastBanner");
+  if (!el) return;
+  el.textContent = msg;
+  el.classList.remove("hidden");
+  if (toastTimeoutId) clearTimeout(toastTimeoutId);
+  toastTimeoutId = setTimeout(() => {
+    el.classList.add("hidden");
+  }, 2400);
+}
 
 function isValidAdminCode(input) {
   if (!input) return false;
@@ -174,7 +229,7 @@ function setSyncStatus(text, isOk = true) {
   const el = document.getElementById("cloudSyncBadge");
   if (!el) return;
   el.textContent = text;
-  el.style.color = isOk ? "var(--accent)" : "var(--warn)";
+  el.style.color = isOk ? "var(--gold-bright)" : "var(--danger)";
 }
 
 window.skipIntroSplash = function() {
@@ -254,7 +309,16 @@ function saveState() {
 function addLog(msg) {
   const time = new Date().toLocaleTimeString("ar-MA");
   state.logs.unshift(`[${time}] ${msg}`);
-  if (state.logs.length > 70) state.logs.pop();
+  if (state.logs.length > 90) state.logs.pop();
+}
+
+function recordPlayerAlertHistory(code, msg) {
+  if (!state.personalAlertsHistory[code]) state.personalAlertsHistory[code] = [];
+  state.personalAlertsHistory[code].unshift({
+    msg,
+    time: new Date().toLocaleString("ar-MA", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" })
+  });
+  if (state.personalAlertsHistory[code].length > 20) state.personalAlertsHistory[code].pop();
 }
 
 function isUserTyping() {
@@ -281,13 +345,28 @@ window.messagePlayerWhatsapp = function(playerCode) {
   window.open(`https://wa.me/${waNum}?text=${msg}`, "_blank", "noopener");
 };
 
+window.sendWhatsappTemplate = function(playerCode, templateType) {
+  if (!requireAdmin()) return;
+  const p = state.players.find(x => x.code === playerCode);
+  if (!p) return;
+  const waNum = toWhatsappInternational(p.whatsapp);
+  if (!waNum) return alert("رقم واتساب اللاعب غير متوفر.");
+  let body = `السلام عليكم ${p.name} (${p.code}) بخصوص بطولة ${state.tournamentName}.`;
+  if (templateType === "match") {
+    body = `مرحباً ${p.name}، لديك مباراة قادمة في بطولة ${state.tournamentName}. المرجو الالتزام بالموعد وإدخال النتيجة بدقة.`;
+  } else if (templateType === "qualified") {
+    body = `مبروك ${p.name}! تهانينا على الأداء في ${state.tournamentName}. تابع الجدول التالي من صفحتك.`;
+  } else if (templateType === "warning") {
+    body = `تنبيه مهم من منظم ${state.tournamentName} للاعب ${p.name} (${p.code}): المرجو الالتزام بقواعد البطولة ومصداقية النتائج.`;
+  }
+  window.open(`https://wa.me/${waNum}?text=${encodeURIComponent(body)}`, "_blank", "noopener");
+};
+
 window.copyPlayerCode = function(code) {
   if (navigator.clipboard && navigator.clipboard.writeText) {
-    navigator.clipboard.writeText(code).then(() => {
-      alert(`✅ تم نسخ الكود: ${code}`);
-    }).catch(() => {
-      prompt("انسخ الكود:", code);
-    });
+    navigator.clipboard.writeText(code)
+      .then(() => showToast(`✅ تم نسخ الكود: ${code}`))
+      .catch(() => prompt("انسخ الكود:", code));
   } else {
     prompt("انسخ الكود:", code);
   }
@@ -295,11 +374,11 @@ window.copyPlayerCode = function(code) {
 
 window.copyTournamentSummary = function() {
   const summary =
-    `🏆 ${state.tournamentName}\n` +
+    `🏆 ${state.tournamentName} (${state.tournamentStage})\n` +
     `👥 عدد اللاعبين: ${state.players.length}\n` +
     `📞 تواصل مع المنظم: 0713685314`;
   if (navigator.clipboard && navigator.clipboard.writeText) {
-    navigator.clipboard.writeText(summary).then(() => alert("✅ تم نسخ ملخص البطولة."));
+    navigator.clipboard.writeText(summary).then(() => showToast("✅ تم نسخ ملخص البطولة."));
   }
 };
 
@@ -316,6 +395,74 @@ window.handleBackdropClick = function(event) {
   if (event.target && event.target.id === "rulesModal") {
     window.toggleRulesModal(false);
   }
+};
+
+window.goToPlayerPage = function() {
+  activeTabId = "playerTab";
+  renderAll();
+};
+
+window.openPlayerSection = function(viewName) {
+  activePlayerSubView = viewName;
+  activeTabId = "playerTab";
+  if (viewName !== "game") stopMiniGame();
+  renderAll();
+};
+
+window.setMatchFilterMode = function(mode) {
+  matchFilterMode = mode;
+  renderAll();
+};
+
+window.movePlayerCardOrder = function(key, direction) {
+  const idx = playerCardOrder.indexOf(key);
+  if (idx === -1) return;
+  const nextIdx = idx + direction;
+  if (nextIdx < 0 || nextIdx >= playerCardOrder.length) return;
+  const copy = [...playerCardOrder];
+  const [item] = copy.splice(idx, 1);
+  copy.splice(nextIdx, 0, item);
+  playerCardOrder = copy;
+  renderAll();
+};
+
+window.submitIssueReport = function(playerCode) {
+  const activePlayer = getActivePlayerSession();
+  const input = document.getElementById("issueReportInput");
+  const details = (input ? input.value : "").trim();
+  if (!details) return alert("اكتب وصف المشكلة أولاً!");
+  const senderLabel = activePlayer ? `${activePlayer.name} (${activePlayer.code})` : (playerCode || "زائر");
+  addLog(`🐞 إبلاغ عن مشكلة من ${senderLabel}: ${details}`);
+  if (input) input.value = "";
+  saveState();
+  showToast("✅ تم إرسال الإبلاغ عن المشكلة إلى المنظم.");
+};
+
+window.saveMatchProofNote = function(matchId) {
+  const activePlayer = getActivePlayerSession();
+  const isAdmin = requireAdmin(false);
+  const m = state.matches.find(x => x.id === matchId);
+  if (!m) return;
+  if (!isAdmin && (!activePlayer || (m.p1 !== activePlayer.code && m.p2 !== activePlayer.code))) {
+    return alert("⛔ يمكنك إرفاق إثبات لمباراتك فقط.");
+  }
+  const inp = document.getElementById(`proof_${matchId}`);
+  const val = (inp ? inp.value : "").trim();
+  if (!val) return alert("أدخل وصف الإثبات أو رابط لقطة الشاشة!");
+  m.proofNote = val;
+  addLog(`📸 إرفاق إثبات للمباراة #${matchId}: ${val}`);
+  saveState();
+  showToast("✅ تم حفظ إثبات المباراة.");
+};
+
+window.loginFromPlayerTab = function() {
+  const tabInput = document.getElementById("playerTabLoginInput");
+  const mainInput = document.getElementById("loginInput");
+  if (!tabInput) return;
+  const val = tabInput.value.trim();
+  if (!val) return alert("دخل الكود أو نمرة الواتساب!");
+  if (mainInput) mainInput.value = val;
+  window.handleLogin("player");
 };
 
 window.handleLogin = function(mode = "auto") {
@@ -343,9 +490,13 @@ window.handleLogin = function(mode = "auto") {
     return alert("❌ الكود أو نمرة الواتساب غير موجودة! تأكد أو سجل لاعباً جديداً.");
   }
 
+  if (found.suspended) {
+    return alert("⏸️ حسابك موقوف مؤقتاً من طرف المنظم للمراجعة. تواصل مع المنظم للاستفسار.");
+  }
+
   currentUser = { role: "player", playerCode: found.code };
   activeTabId = "playerTab";
-  activePlayerSubView = "overview";
+  activePlayerSubView = "dashboard";
   addLog(`دخول اللاعب ${found.name} (${found.code}).`);
   saveState();
 };
@@ -372,6 +523,7 @@ window.unlockFromMaintenance = function() {
     activeTabId = "adminTab";
     state.appOnline = true;
     state.updateMode = false;
+    state.updateEndsAt = 0;
     if (inputEl) inputEl.value = "";
     addLog("دخول المنظم وإعادة تشغيل التطبيق.");
     saveState();
@@ -434,6 +586,7 @@ window.registerPlayer = function() {
     group,
     avatar: "",
     notifyAlerts: true,
+    suspended: false,
     eliminated: false
   });
 
@@ -508,12 +661,41 @@ window.savePlayerSettings = function(playerCode) {
   p.notifyAlerts = notifyChecked;
   addLog(`حفظ إعدادات اللاعب ${p.name} (${p.code}).`);
   saveState();
-  alert("✅ تم حفظ إعداداتك بنجاح!");
+  showToast("✅ تم حفظ إعداداتك بنجاح!");
 };
 
 window.setPlayerSubView = function(viewName) {
   activePlayerSubView = viewName;
   if (viewName !== "game") stopMiniGame();
+  renderAll();
+};
+
+window.reactToNews = function(newsId, emojiKey) {
+  const activePlayer = getActivePlayerSession();
+  if (!activePlayer) {
+    return alert("⛔ سجل الدخول إلى صفحتك للتفاعل بالإيموجي على الأخبار.");
+  }
+  const item = state.news.find(n => String(n.id) === String(newsId));
+  if (!item) return;
+  if (!item.reactions || typeof item.reactions !== "object") item.reactions = {};
+
+  const prev = item.reactions[activePlayer.code];
+  if (prev === emojiKey) {
+    delete item.reactions[activePlayer.code];
+    showToast("تمت إزالة تفاعلك");
+  } else {
+    item.reactions[activePlayer.code] = emojiKey;
+    const foundEmoji = NEWS_EMOJIS.find(e => e.key === emojiKey);
+    showToast(`تفاعلت بـ ${foundEmoji ? foundEmoji.icon : "👍"}`);
+  }
+  saveState();
+};
+
+window.openDirectOpponentChat = function(peerCode) {
+  if (!peerCode) return;
+  selectedChatPeerCode = peerCode;
+  activePlayerSubView = "chat";
+  activeTabId = "playerTab";
   renderAll();
 };
 
@@ -556,7 +738,7 @@ window.reportChatToAdmin = function(reporterCode, peerCode) {
   const peer = state.players.find(p => p.code === peerCode);
   addLog(`🚨 إبلاغ من ${reporter ? reporter.name : reporterCode} بخصوص محادثة مع ${peer ? peer.name : peerCode}.`);
   saveState();
-  alert("✅ تم إرسال الإبلاغ إلى المنظم.");
+  showToast("✅ تم إرسال الإبلاغ إلى المنظم.");
 };
 
 function isMatchTimeReached(match) {
@@ -582,8 +764,12 @@ window.submitPlayerScore = function(matchId) {
     return alert("⛔ يمكنك إدخال نتيجة مباراتك فقط بعد تسجيل الدخول.");
   }
 
-  if (!isAdmin && activePlayer && activePlayer.eliminated) {
-    return alert("⛔ تم إقصاؤك من البطولة ولا يمكنك إدخال النتائج.");
+  if (!isAdmin && activePlayer && (activePlayer.eliminated || activePlayer.suspended)) {
+    return alert("⛔ حسابك مقيد أو موقوف ولا يمكنك إدخال النتائج حالياً.");
+  }
+
+  if (m.locked) {
+    return alert("🔒 هذه المباراة مقفلة بعد اعتمادها من المنظم.");
   }
 
   if (m.status === "confirmed") {
@@ -611,11 +797,12 @@ window.submitPlayerScore = function(matchId) {
 
   m.s1 = s1;
   m.s2 = s2;
+  m.reportedAt = Date.now();
   m.disputeReason = "";
   m.status = "reported";
   addLog(`إرسال نتيجة المباراة #${matchId}: (${s1} - ${s2}).`);
   saveState();
-  alert("✅ تم إرسال النتيجة وهي بانتظار اعتماد المنظم.");
+  showToast("✅ تم إرسال النتيجة وهي بانتظار الاعتماد.");
 };
 
 window.disputeMatchScore = function(matchId) {
@@ -628,6 +815,10 @@ window.disputeMatchScore = function(matchId) {
     return alert("⛔ يمكنك الاعتراض على نتيجة مباراتك فقط.");
   }
 
+  if (m.locked) {
+    return alert("🔒 هذه المباراة مقفلة ولا يمكن الاعتراض عليها بعد الاعتماد.");
+  }
+
   if (m.status !== "reported" && m.status !== "disputed") {
     return alert("⚠️ يمكن الاعتراض فقط بعد إرسال نتيجة للمباراة.");
   }
@@ -638,16 +829,29 @@ window.disputeMatchScore = function(matchId) {
   m.disputeReason = reason.trim();
   addLog(`⚠️ اعتراض على نتيجة المباراة #${matchId}: ${reason.trim()}`);
   saveState();
-  alert("✅ تم تسجيل الاعتراض وإرساله إلى المنظم.");
+  showToast("✅ تم تسجيل الاعتراض وإرساله إلى المنظم.");
 };
 
-window.setMatchKickoff = function(matchId) {
+window.setMatchTimingAndPolicy = function(matchId) {
   if (!requireAdmin()) return;
-  const inp = document.getElementById(`kickoff_${matchId}`);
   const m = state.matches.find(x => x.id === matchId);
-  if (!m || !inp) return;
-  m.kickoffAt = inp.value;
-  addLog(`تحديد وقت المباراة #${matchId}: ${inp.value || "مفتوح فوراً"}.`);
+  if (!m) return;
+  const kickInp = document.getElementById(`kickoff_${matchId}`);
+  const dlInp = document.getElementById(`deadline_${matchId}`);
+  const autoChk = document.getElementById(`autoconfirm_${matchId}`);
+  if (kickInp) m.kickoffAt = kickInp.value;
+  if (dlInp) m.deadlineMinutes = Math.max(1, parseInt(dlInp.value, 10) || 30);
+  if (autoChk) m.autoConfirmEnabled = Boolean(autoChk.checked);
+  addLog(`تحديث توقيت ومهلة المباراة #${matchId} (${m.deadlineMinutes} د).`);
+  saveState();
+};
+
+window.toggleMatchLock = function(matchId) {
+  if (!requireAdmin()) return;
+  const m = state.matches.find(x => x.id === matchId);
+  if (!m) return;
+  m.locked = !m.locked;
+  addLog(m.locked ? `قفل المباراة #${matchId}.` : `فتح قفل المباراة #${matchId}.`);
   saveState();
 };
 
@@ -663,20 +867,40 @@ window.setKnockoutWinner = function(idx, winnerName) {
   saveState();
 };
 
+window.scheduleMaintenanceWindow = function() {
+  if (!requireAdmin()) return;
+  const val = document.getElementById("scheduledUpdateAtInput")?.value || "";
+  state.scheduledUpdateAt = val;
+  addLog(val ? `جدولة تحديث البطولة في: ${val.replace("T", " ")}` : "إلغاء جدولة التحديث.");
+  saveState();
+};
+
 window.triggerAppUpdateLock = function() {
   if (!requireAdmin()) return;
   const msg = (document.getElementById("updateMsgInput")?.value || "").trim();
+  const minsRaw = parseInt(document.getElementById("updateDurationMinutes")?.value || "0", 10);
+  const mins = isNaN(minsRaw) || minsRaw < 0 ? 0 : minsRaw;
+
   if (msg) state.updateMsg = msg;
   state.updateMode = true;
   state.appOnline = false;
-  addLog("تفعيل وضع التحديث وإغلاق التطبيق مؤقتاً للاعبين.");
+  state.scheduledUpdateAt = "";
+  state.updateEndsAt = mins > 0 ? Date.now() + mins * 60 * 1000 : 0;
+
+  addLog(mins > 0
+    ? `تفعيل وضع التحديث لمدة ${mins} دقيقة (فتح تلقائي عند انتهاء الوقت).`
+    : "تفعيل وضع التحديث وإغلاق التطبيق مؤقتاً للاعبين."
+  );
   saveState();
 };
 
 window.toggleAppPower = function(status) {
   if (!requireAdmin()) return;
   state.appOnline = Boolean(status);
-  if (status) state.updateMode = false;
+  if (status) {
+    state.updateMode = false;
+    state.updateEndsAt = 0;
+  }
   addLog(status ? "تشغيل التطبيق." : "إيقاف التطبيق.");
   saveState();
 };
@@ -693,6 +917,36 @@ window.resetHighScoreRecord = function() {
   state.highScoreRecord = { score: 0, playerName: "", ingameName: "", avatar: "" };
   addLog("تصفير الرقم القياسي للعبة.");
   saveState();
+};
+
+window.setTournamentStage = function(stage) {
+  if (!requireAdmin()) return;
+  state.tournamentStage = stage;
+  addLog(`تغيير مرحلة البطولة إلى: ${stage}.`);
+  saveState();
+};
+
+window.exportTournamentReport = function() {
+  if (!requireAdmin()) return;
+  const gA = computeStandings("A");
+  const gB = computeStandings("B");
+  const lines = [
+    `تقرير بطولة: ${state.tournamentName} (${state.tournamentStage})`,
+    `تاريخ التصدير: ${new Date().toLocaleString("ar-MA")}`,
+    `عدد اللاعبين: ${state.players.length} | عدد المباريات: ${state.matches.length}`,
+    "--- ترتيب المجموعة A ---",
+    ...gA.map((r, i) => `${i + 1}. ${r.name} (${r.code}) - نقاط: ${r.pts} | ف:${r.w} ت:${r.d} خ:${r.l}`),
+    "--- ترتيب المجموعة B ---",
+    ...gB.map((r, i) => `${i + 1}. ${r.name} (${r.code}) - نقاط: ${r.pts} | ف:${r.w} ت:${r.d} خ:${r.l}`)
+  ];
+  const blob = new Blob([lines.join("\n")], { type: "text/plain;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `chaoui-pro-report-${Date.now()}.txt`;
+  a.click();
+  URL.revokeObjectURL(url);
+  showToast("✅ تم تنزيل تقرير البطولة.");
 };
 
 window.updateTournamentName = function() {
@@ -719,17 +973,23 @@ window.publishNewsItem = function() {
   if (!requireAdmin()) return;
   const title = document.getElementById("newsTitleInput").value.trim();
   const body = document.getElementById("newsBodyInput").value.trim();
+  const targetGroup = document.getElementById("newsTargetGroupSelect")?.value || "ALL";
+  const pinned = Boolean(document.getElementById("newsPinnedCheck")?.checked);
   if (!title || !body) return alert("اكتب عنوان الخبر وتفاصيله!");
   state.news.unshift({
     id: Date.now(),
     title,
     body,
-    date: new Date().toLocaleDateString("ar-MA")
+    targetGroup,
+    pinned,
+    date: new Date().toLocaleDateString("ar-MA"),
+    reactions: {}
   });
-  if (state.news.length > 25) state.news.pop();
+  if (state.news.length > 30) state.news.pop();
   document.getElementById("newsTitleInput").value = "";
   document.getElementById("newsBodyInput").value = "";
-  addLog(`نشر خبر جديد: ${title}`);
+  if (document.getElementById("newsPinnedCheck")) document.getElementById("newsPinnedCheck").checked = false;
+  addLog(`نشر خبر (${targetGroup}): ${title}${pinned ? " [مثبت]" : ""}`);
   saveState();
 };
 
@@ -741,7 +1001,7 @@ window.changeAdminCode = function() {
   document.getElementById("newAdminCodeInput").value = "";
   addLog("تغيير كود المنظم.");
   saveState();
-  alert("✅ تم تغيير كود المنظم بنجاح!");
+  showToast("✅ تم تغيير كود المنظم بنجاح!");
 };
 
 window.toggleRegistrationLock = function() {
@@ -765,7 +1025,7 @@ window.saveTournamentRules = function() {
   state.rulesText = txt;
   addLog("تحديث قواعد البطولة.");
   saveState();
-  alert("✅ تم حفظ القواعد بنجاح!");
+  showToast("✅ تم حفظ القواعد بنجاح!");
 };
 
 window.sendPlayerAlert = function() {
@@ -774,6 +1034,7 @@ window.sendPlayerAlert = function() {
   const msg = document.getElementById("alertMessageInput").value.trim();
   if (!code || !msg) return alert("اختر اللاعب واكتب التنبيه!");
   state.alerts[code] = msg;
+  recordPlayerAlertHistory(code, msg);
   document.getElementById("alertMessageInput").value = "";
   addLog(`تنبيه للاعب ${code}: ${msg}`);
   saveState();
@@ -829,6 +1090,74 @@ window.setPlayerGroup = function(code, group) {
   saveState();
 };
 
+window.movePlayerAndSyncMatches = function() {
+  if (!requireAdmin()) return;
+  const code = document.getElementById("movePlayerSelect")?.value;
+  const targetGroup = document.getElementById("moveTargetGroupSelect")?.value || "A";
+  const p = state.players.find(x => x.code === code);
+  if (!p) return;
+  p.group = targetGroup;
+
+  state.matches = state.matches.filter(m => !(m.status !== "confirmed" && (m.p1 === code || m.p2 === code)));
+  const peers = state.players.filter(x => x.group === targetGroup && x.code !== code && !x.eliminated);
+  let nextId = state.matches.reduce((max, x) => Math.max(max, Number(x.id) || 0), 300) + 1;
+  peers.forEach(peer => {
+    state.matches.push({
+      id: nextId++,
+      group: targetGroup,
+      p1: code,
+      p2: peer.code,
+      s1: null,
+      s2: null,
+      kickoffAt: "",
+      deadlineMinutes: 30,
+      autoConfirmEnabled: false,
+      reportedAt: 0,
+      proofNote: "",
+      locked: false,
+      disputeReason: "",
+      status: "pending"
+    });
+  });
+
+  addLog(`🚚 نقل ${p.name} (${code}) إلى المجموعة ${targetGroup} وتحديث مبارياته المعلقة.`);
+  saveState();
+};
+
+window.fillEditPlayerForm = function() {
+  const code = document.getElementById("editPlayerSelect")?.value;
+  const p = state.players.find(x => x.code === code);
+  if (!p) return;
+  if (document.getElementById("editPlayerNameInput")) document.getElementById("editPlayerNameInput").value = p.name || "";
+  if (document.getElementById("editPlayerIngameInput")) document.getElementById("editPlayerIngameInput").value = p.ingameName || "";
+  if (document.getElementById("editPlayerWaInput")) document.getElementById("editPlayerWaInput").value = p.whatsapp || "";
+};
+
+window.saveEditedPlayerInfo = function() {
+  if (!requireAdmin()) return;
+  const code = document.getElementById("editPlayerSelect")?.value;
+  const p = state.players.find(x => x.code === code);
+  if (!p) return;
+  const nName = (document.getElementById("editPlayerNameInput")?.value || "").trim();
+  const nIngame = (document.getElementById("editPlayerIngameInput")?.value || "").trim();
+  const nWa = (document.getElementById("editPlayerWaInput")?.value || "").trim();
+  if (nName) p.name = nName;
+  if (nIngame) p.ingameName = nIngame;
+  if (nWa) p.whatsapp = nWa;
+  addLog(`✏️ تعديل بيانات اللاعب (${code}): ${p.name} — ${p.ingameName}.`);
+  saveState();
+  showToast("✅ تم تحديث بيانات اللاعب.");
+};
+
+window.toggleSuspendPlayer = function(code) {
+  if (!requireAdmin()) return;
+  const p = state.players.find(x => x.code === code);
+  if (!p) return;
+  p.suspended = !p.suspended;
+  addLog(p.suspended ? `⏸️ إيقاف مؤقت لحساب ${p.name} (${code}).` : `▶️ إعادة تفعيل حساب ${p.name} (${code}).`);
+  saveState();
+};
+
 window.toggleEliminatePlayer = function(code) {
   if (!requireAdmin()) return;
   const p = state.players.find(x => x.code === code);
@@ -849,12 +1178,17 @@ window.adminConfirmMatch = function(matchId) {
   if (!requireAdmin()) return;
   const m = state.matches.find(x => x.id === matchId);
   if (m) {
-    const s1 = parseInt(document.getElementById(`adm_s1_${matchId}`).value, 10);
-    const s2 = parseInt(document.getElementById(`adm_s2_${matchId}`).value, 10);
-    if (!isNaN(s1) && !isNaN(s2)) { m.s1 = s1; m.s2 = s2; }
+    const inp1 = document.getElementById(`adm_s1_${matchId}`);
+    const inp2 = document.getElementById(`adm_s2_${matchId}`);
+    if (inp1 && inp2) {
+      const s1 = parseInt(inp1.value, 10);
+      const s2 = parseInt(inp2.value, 10);
+      if (!isNaN(s1) && !isNaN(s2)) { m.s1 = s1; m.s2 = s2; }
+    }
     m.disputeReason = "";
     m.status = "confirmed";
-    addLog(`اعتماد نتيجة #${matchId}: (${m.s1} - ${m.s2}).`);
+    m.locked = true;
+    addLog(`اعتماد وقفل نتيجة #${matchId}: (${m.s1} - ${m.s2}).`);
     saveState();
   }
 };
@@ -868,7 +1202,7 @@ window.autoDistributeGroups = function() {
   saveState();
 };
 
-window.generateGroupMatches = function() {
+window.generateGroupMatches = function(doubleRound = false) {
   if (!requireAdmin()) return;
   const newMatches = [];
   let matchCounter = 200;
@@ -884,15 +1218,38 @@ window.generateGroupMatches = function() {
           s1: null,
           s2: null,
           kickoffAt: "",
+          deadlineMinutes: 30,
+          autoConfirmEnabled: false,
+          reportedAt: 0,
+          proofNote: "",
+          locked: false,
           disputeReason: "",
           status: "pending"
         });
+        if (doubleRound) {
+          newMatches.push({
+            id: matchCounter++,
+            group: g,
+            p1: gp[j].code,
+            p2: gp[i].code,
+            s1: null,
+            s2: null,
+            kickoffAt: "",
+            deadlineMinutes: 30,
+            autoConfirmEnabled: false,
+            reportedAt: 0,
+            proofNote: "",
+            locked: false,
+            disputeReason: "",
+            status: "pending"
+          });
+        }
       }
     }
   });
   if (!newMatches.length) return alert("أضف لاعبين في المجموعات أولاً!");
   state.matches = newMatches;
-  addLog("توليد مباريات دور المجموعات.");
+  addLog(doubleRound ? "توليد مباريات المجموعات (ذهاب وإياب)." : "توليد مباريات المجموعات (ذهاب).");
   saveState();
 };
 
@@ -942,6 +1299,14 @@ function computeStandings(groupName) {
   return Object.values(stats).sort((x, y) => y.pts - x.pts || (y.gf - y.ga) - (x.gf - x.ga) || y.gf - x.gf);
 }
 
+function getPlayerCredibilityStats(code) {
+  const pMatches = state.matches.filter(m => m.p1 === code || m.p2 === code);
+  const confirmed = pMatches.filter(m => m.status === "confirmed").length;
+  const disputed = pMatches.filter(m => m.status === "disputed").length;
+  const score = Math.max(0, Math.min(100, 100 - disputed * 20 + confirmed * 3));
+  return { confirmed, disputed, score };
+}
+
 function stopMiniGame() {
   if (gameLoopId) {
     cancelAnimationFrame(gameLoopId);
@@ -955,7 +1320,7 @@ window.startMiniGame = function(playerCode) {
   if (!canvas) return;
   const ctx = canvas.getContext("2d");
   canvas.width = 520;
-  canvas.height = 250;
+  canvas.height = 245;
 
   gameState = {
     playerCode,
@@ -987,7 +1352,7 @@ window.startMiniGame = function(playerCode) {
     if (!gameState) return;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-    ctx.strokeStyle = "rgba(255,255,255,0.12)";
+    ctx.strokeStyle = "rgba(245,185,33,0.16)";
     ctx.strokeRect(12, 12, canvas.width - 24, canvas.height - 24);
     ctx.beginPath();
     ctx.arc(canvas.width / 2, canvas.height / 2, 34, 0, Math.PI * 2);
@@ -1011,7 +1376,7 @@ window.startMiniGame = function(playerCode) {
 
         ctx.beginPath();
         ctx.arc(it.x, it.y, 10, 0, Math.PI * 2);
-        ctx.fillStyle = it.isStar ? "#00e676" : "#ff3b5c";
+        ctx.fillStyle = it.isStar ? "#ffd34d" : "#ff3b5c";
         ctx.fill();
 
         const dx = Math.abs(it.x - gameState.playerX);
@@ -1034,22 +1399,22 @@ window.startMiniGame = function(playerCode) {
       }
     }
 
-    ctx.fillStyle = "#3b82f6";
+    ctx.fillStyle = "#f5b921";
     ctx.beginPath();
     ctx.roundRect(gameState.playerX - 24, canvas.height - 34, 48, 14, 7);
     ctx.fill();
 
-    ctx.fillStyle = "#ffffff";
+    ctx.fillStyle = "#faf7f0";
     ctx.font = "bold 15px Tahoma";
     ctx.fillText(`النقاط: ${gameState.score}`, 22, 32);
 
     if (gameState.over) {
-      ctx.fillStyle = "rgba(5, 8, 17, 0.78)";
+      ctx.fillStyle = "rgba(7, 6, 3, 0.82)";
       ctx.fillRect(0, 0, canvas.width, canvas.height);
-      ctx.fillStyle = "#ffb300";
+      ctx.fillStyle = "#ffd34d";
       ctx.font = "bold 20px Tahoma";
       ctx.fillText(`انتهت الجولة — نتيجتك: ${gameState.score}`, canvas.width / 2 - 115, canvas.height / 2 - 6);
-      ctx.fillStyle = "#cbd5e1";
+      ctx.fillStyle = "#e6dec8";
       ctx.font = "13px Tahoma";
       ctx.fillText("اضغط «بدء جولة جديدة» للعب مرة أخرى", canvas.width / 2 - 110, canvas.height / 2 + 22);
       stopMiniGame();
@@ -1077,15 +1442,11 @@ function finalizeGameScore(playerCode, finalScore) {
   }
 }
 
-window.switchTab = function(tabId, btn) {
+window.switchTab = function(tabId) {
   if (tabId === "adminTab" && !requireAdmin()) return;
   if (tabId !== "playerTab" || activePlayerSubView !== "game") stopMiniGame();
   activeTabId = tabId;
-  document.querySelectorAll(".tab-content").forEach(el => el.classList.add("hidden"));
-  document.querySelectorAll(".tab-btn").forEach(el => el.classList.remove("active"));
-  const sec = document.getElementById(tabId);
-  if (sec) sec.classList.remove("hidden");
-  if (btn) btn.classList.add("active");
+  renderAll();
 };
 
 window.switchAdminSection = function(secId, btn) {
@@ -1101,29 +1462,219 @@ window.switchAdminSection = function(secId, btn) {
 function applyActiveTabUI(isAdmin) {
   if (activeTabId === "adminTab" && !isAdmin) activeTabId = "homeTab";
   document.querySelectorAll(".tab-content").forEach(el => el.classList.add("hidden"));
-  document.querySelectorAll(".tab-btn").forEach(el => el.classList.remove("active"));
-
   const sec = document.getElementById(activeTabId);
   if (sec) sec.classList.remove("hidden");
 
-  const idxMap = { homeTab: 0, playerTab: 1, groupsTab: 2, knockoutTab: 3, awardsTab: 4, adminTab: 5 };
-  const btns = document.querySelectorAll(".tab-btn");
-  if (btns[idxMap[activeTabId]]) btns[idxMap[activeTabId]].classList.add("active");
+  document.querySelectorAll(".top-nav-btn").forEach(b => b.classList.remove("active"));
+  document.querySelectorAll(".bnav-btn").forEach(b => b.classList.remove("active"));
+
+  if (activeTabId === "homeTab") {
+    document.getElementById("topNavHome")?.classList.add("active");
+    document.getElementById("bnavHome")?.classList.add("active");
+  } else if (activeTabId === "playerTab") {
+    document.getElementById("topNavPlayer")?.classList.add("active");
+    if (activePlayerSubView === "overview") {
+      document.getElementById("topNavMatches")?.classList.add("active");
+      document.getElementById("bnavMatches")?.classList.add("active");
+    } else if (activePlayerSubView === "news") {
+      document.getElementById("topNavNews")?.classList.add("active");
+      document.getElementById("bnavPlayer")?.classList.add("active");
+    } else if (activePlayerSubView === "standings") {
+      document.getElementById("topNavLeague")?.classList.add("active");
+      document.getElementById("bnavPlayer")?.classList.add("active");
+    } else if (activePlayerSubView === "chat") {
+      document.getElementById("bnavChat")?.classList.add("active");
+    } else if (activePlayerSubView === "more") {
+      document.getElementById("bnavMore")?.classList.add("active");
+    } else {
+      document.getElementById("bnavPlayer")?.classList.add("active");
+    }
+  }
 
   if (isAdmin) {
     document.querySelectorAll(".admin-section").forEach(el => el.classList.add("hidden"));
     document.querySelectorAll(".subtab-btn").forEach(el => el.classList.remove("active"));
     const admSec = document.getElementById(activeAdminSection);
     if (admSec) admSec.classList.remove("hidden");
-    const subMap = { admGroupsSec: 0, admKnockoutSec: 1, admPlayersSec: 2, admSettingsSec: 3, admMusicSec: 4 };
+    const subMap = {
+      admGroupsSec: 0,
+      admKnockoutSec: 1,
+      admPlayersSec: 2,
+      admDisputesSec: 3,
+      admSettingsSec: 4,
+      admMusicSec: 5
+    };
     const subBtns = document.querySelectorAll(".subtab-btn");
     if (subBtns[subMap[activeAdminSection]]) subBtns[subMap[activeAdminSection]].classList.add("active");
   }
 }
 
+function renderNewsFeedHTML(activePlayer) {
+  const visibleNews = state.news
+    .filter(n => !n.targetGroup || n.targetGroup === "ALL" || !activePlayer || activePlayer.group === n.targetGroup)
+    .sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0));
+
+  if (!visibleNews.length) {
+    return `<p class="hint">لا توجد أخبار منشورة حالياً.</p>`;
+  }
+
+  return visibleNews.map(n => {
+    const reactions = n.reactions && typeof n.reactions === "object" ? n.reactions : {};
+    const myReaction = activePlayer ? reactions[activePlayer.code] : "";
+
+    const counts = {};
+    NEWS_EMOJIS.forEach(e => { counts[e.key] = 0; });
+    Object.values(reactions).forEach(val => {
+      if (counts[val] !== undefined) counts[val]++;
+    });
+
+    return `
+      <div class="news-item" style="${n.pinned ? "border-right-color:#ffd34d; background:rgba(245,185,33,0.08);" : ""}">
+        <div class="news-title">
+          <span>${n.pinned ? "📌 " : ""}${escapeHtml(n.title)}</span>
+          ${n.targetGroup && n.targetGroup !== "ALL" ? `<span class="badge">مج ${escapeHtml(n.targetGroup)}</span>` : ""}
+        </div>
+        <div class="news-body">${escapeHtml(n.body)}</div>
+        <div class="news-date">${escapeHtml(n.date || "")}</div>
+
+        <div class="reaction-bar" aria-label="تفاعل بالإيموجي على الخبر">
+          ${NEWS_EMOJIS.map(e => `
+            <button
+              type="button"
+              class="emoji-btn ${myReaction === e.key ? "active" : ""}"
+              title="${e.label}"
+              onclick="reactToNews('${escapeHtml(String(n.id))}', '${e.key}')"
+            >
+              <span>${e.icon}</span>
+              <span>${counts[e.key] || 0}</span>
+            </button>
+          `).join("")}
+        </div>
+      </div>
+    `;
+  }).join("");
+}
+
+function renderStandingsHTML() {
+  return ["A", "B"].map(g => {
+    const rows = computeStandings(g);
+    return `
+      <div class="card" style="margin-bottom:12px;">
+        <h3>📊 المجموعة ${g}</h3>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>#</th><th class="left-cell">اللاعب</th><th>لعب</th><th>ف</th><th>ت</th><th>خ</th><th>أهداف</th><th>نقاط</th></tr>
+            </thead>
+            <tbody>
+              ${rows.map((r, i) => `
+                <tr style="${r.eliminated ? "opacity:0.45;" : ""}">
+                  <td>${i + 1}</td>
+                  <td class="left-cell">
+                    <div class="player-chip">
+                      <img class="avatar-sm" src="${escapeHtml(getPlayerAvatar(r))}" alt="p" />
+                      <div>
+                        <div><b>${escapeHtml(r.name)}</b> ${r.eliminated ? '<span class="badge">مُقصى</span>' : ""}</div>
+                        <div style="font-size:0.74rem; color:var(--muted);">${escapeHtml(r.ingameName || "")}</div>
+                      </div>
+                    </div>
+                  </td>
+                  <td>${r.mp}</td><td>${r.w}</td><td>${r.d}</td><td>${r.l}</td>
+                  <td>${r.gf}:${r.ga}</td>
+                  <td style="color:var(--gold-bright); font-weight:800;">${r.pts}</td>
+                </tr>
+              `).join("")}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+  }).join("");
+}
+
+function renderKnockoutHTML() {
+  return state.knockout.map(k => `
+    <div class="match-box">
+      <div style="color:var(--gold-bright); font-weight:800; margin-bottom:6px;">${escapeHtml(k.round)}</div>
+      <div class="match-line"><span>${escapeHtml(k.p1)}</span></div>
+      <div class="match-line"><span>${escapeHtml(k.p2)}</span></div>
+      <div class="hint" style="margin:6px 0 0 0; font-size:0.8rem;">الحالة: ${escapeHtml(k.score)}</div>
+    </div>
+  `).join("");
+}
+
+function renderAwardsHTML() {
+  const allStats = [...computeStandings("A"), ...computeStandings("B")];
+  const topScorer = [...allStats].sort((a, b) => b.gf - a.gf)[0];
+  const bestDefense = [...allStats].sort((a, b) => a.ga - b.ga)[0];
+  return `
+    <div class="grid">
+      <div class="card"><h3>👟 هداف البطولة</h3><p style="font-size:1.1rem; font-weight:800; color:var(--gold-bright); margin:0;">${topScorer ? `${escapeHtml(topScorer.name)} (${topScorer.gf} أهداف)` : "لا يوجد"}</p></div>
+      <div class="card"><h3>🛡️ أقوى خط دفاع</h3><p style="font-size:1.1rem; font-weight:800; color:var(--text); margin:0;">${bestDefense ? `${escapeHtml(bestDefense.name)} (عليه ${bestDefense.ga} أهداف)` : "لا يوجد"}</p></div>
+    </div>
+  `;
+}
+
+function renderMoreMenuHTML(p) {
+  const personalAlert = (p.notifyAlerts !== false) ? state.alerts[p.code] : "";
+  return `
+    <div class="card">
+      <h3>☰ المزيد والخدمات الخاصة</h3>
+      <p class="hint">وصول سريع لمركز المواجهة، الإحصائيات والإثبات، الأخبار، الرسائل، الإبلاغ، واللعبة.</p>
+
+      <div class="feature-grid" style="margin-bottom:14px;">
+        <button type="button" class="feature-tile" onclick="setPlayerSubView('focus')">
+          <span class="ftile-ico">🎯</span>
+          <span class="ftile-title">مركزي (المواجهة والفرص)</span>
+          <span class="ftile-sub">المواجهة القادمة، حاسبة التأهل، والتاريخ</span>
+        </button>
+        <button type="button" class="feature-tile" onclick="setPlayerSubView('stats')">
+          <span class="ftile-ico">📈</span>
+          <span class="ftile-title">إحصائياتي وتنبيهاتي</span>
+          <span class="ftile-sub">نسبة الفوز، الانضباط، وتخصيص الصفحة</span>
+        </button>
+        <button type="button" class="feature-tile" onclick="setPlayerSubView('proof')">
+          <span class="ftile-ico">📸</span>
+          <span class="ftile-title">الإثبات والدعم</span>
+          <span class="ftile-sub">إرفاق إثبات نتيجة أو إبلاغ عن مشكلة</span>
+        </button>
+        <button type="button" class="feature-tile" onclick="setPlayerSubView('news')">
+          <span class="ftile-ico">📰</span>
+          <span class="ftile-title">الأخبار والتفاعل</span>
+          <span class="ftile-sub">تفاعل بالإيموجي على أخبار البطولة</span>
+        </button>
+        <button type="button" class="feature-tile" onclick="setPlayerSubView('standings')">
+          <span class="ftile-ico">🏆</span>
+          <span class="ftile-title">المجموعات والصدارة</span>
+          <span class="ftile-sub">الترتيب، الإقصائيات، والهدافون</span>
+        </button>
+        <button type="button" class="feature-tile" onclick="setPlayerSubView('game')">
+          <span class="ftile-ico">🎮</span>
+          <span class="ftile-title">لعبة التسلية</span>
+          <span class="ftile-sub">تحدي النقاط والرقم القياسي</span>
+        </button>
+      </div>
+
+      ${personalAlert ? `<div class="alert-box">🔔 تنبيهك الحالي: <b>${escapeHtml(personalAlert)}</b></div>` : ""}
+    </div>
+  `;
+}
+
 function renderAll() {
   const isAdmin = Boolean(currentUser && currentUser.role === "admin");
   const activePlayer = getActivePlayerSession();
+
+  if (state.scheduledUpdateAt && !state.updateMode) {
+    const schedTs = new Date(state.scheduledUpdateAt).getTime();
+    if (!isNaN(schedTs) && Date.now() >= schedTs) {
+      state.updateMode = true;
+      state.appOnline = false;
+      state.scheduledUpdateAt = "";
+      addLog("بدء التحديث المجدول تلقائياً.");
+      saveState();
+      return;
+    }
+  }
 
   if (typeof window.applyCloudMusicState === "function") {
     window.applyCloudMusicState(state.musicPlaying, state.musicTrackIdx);
@@ -1145,6 +1696,10 @@ function renderAll() {
     footerRulesBtn.classList.toggle("hidden", !state.rulesVisible && !isAdmin);
   }
 
+  const hasAlertForPlayer = activePlayer && (activePlayer.notifyAlerts !== false) && Boolean(state.alerts[activePlayer.code]);
+  const dotEl = document.getElementById("playerTabAlertDot");
+  if (dotEl) dotEl.classList.toggle("hidden", !hasAlertForPlayer);
+
   const maintenanceScreen = document.getElementById("maintenanceView");
   if (isLocked && !isAdmin) {
     stopMiniGame();
@@ -1159,6 +1714,12 @@ function renderAll() {
     document.getElementById("maintenanceStatePill").textContent = state.updateMode
       ? "وضع التحديث نشط"
       : "وضع الصيانة نشط";
+
+    const countdownBox = document.getElementById("updateCountdownBox");
+    if (countdownBox) {
+      countdownBox.classList.toggle("hidden", !(state.updateMode && Number(state.updateEndsAt || 0) > Date.now()));
+    }
+
     maintenanceScreen.classList.remove("hidden");
     document.getElementById("mainAppView").classList.add("hidden");
     return;
@@ -1178,6 +1739,43 @@ function renderAll() {
   document.getElementById("regFormFields").classList.toggle("hidden", !state.registrationOpen);
   document.getElementById("tabAdminBtn").classList.toggle("hidden", !isAdmin);
 
+  // 1. بطاقة حالة البطولة في الرئيسية
+  const stageEl = document.getElementById("homeStageBanner");
+  if (stageEl) {
+    stageEl.innerHTML = `
+      <div>
+        <div style="font-weight:900; color:var(--gold-bright);">🏆 المرحلة الحالية: ${escapeHtml(state.tournamentStage || "المجموعات")}</div>
+        <div class="hint" style="margin:2px 0 0 0;">المشاركون: <b>${state.players.length}</b> · التسجيل: <b>${state.registrationOpen ? "مفتوح" : "مقفل"}</b>${state.scheduledUpdateAt ? ` · تحديث مجدول: <b>${escapeHtml(state.scheduledUpdateAt.replace("T", " "))}</b>` : ""}</div>
+      </div>
+      <span class="badge">${escapeHtml(state.tournamentStage || "المجموعات")}</span>
+    `;
+  }
+
+  // 2. شريط الأخبار والمواعيد المباشرة في الرئيسية
+  const liveFeedEl = document.getElementById("homeLiveFeedCard");
+  if (liveFeedEl) {
+    const latestNews = state.news[0];
+    const nextMatch = state.matches.find(m => m.status !== "confirmed");
+    const lastConfirmed = [...state.matches].reverse().find(m => m.status === "confirmed");
+    liveFeedEl.innerHTML = `
+      <h3>⚡ نبض البطولة المباشر</h3>
+      <div class="status-cards-grid">
+        <div class="status-mini-box">
+          <div class="status-mini-label">آخر خبر</div>
+          <div class="status-mini-val">${latestNews ? escapeHtml(latestNews.title) : "لا توجد أخبار"}</div>
+        </div>
+        <div class="status-mini-box">
+          <div class="status-mini-label">أقرب مواجهة قادمة</div>
+          <div class="status-mini-val">${nextMatch ? `${escapeHtml(nextMatch.p1)} vs ${escapeHtml(nextMatch.p2)}${nextMatch.kickoffAt ? ` (${escapeHtml(nextMatch.kickoffAt.replace("T", " "))})` : ""}` : "لا توجد مواجهة معلقة"}</div>
+        </div>
+        <div class="status-mini-box">
+          <div class="status-mini-label">آخر نتيجة معتمدة</div>
+          <div class="status-mini-val">${lastConfirmed ? `${escapeHtml(lastConfirmed.p1)} (${lastConfirmed.s1} - ${lastConfirmed.s2}) ${escapeHtml(lastConfirmed.p2)}` : "لم تُعتمد نتائج بعد"}</div>
+        </div>
+      </div>
+    `;
+  }
+
   const rec = state.highScoreRecord || {};
   const recEl = document.getElementById("homeRecordBanner");
   if (recEl) {
@@ -1186,7 +1784,7 @@ function renderAll() {
         <div class="player-chip">
           <img class="avatar-md" src="${escapeHtml(rec.avatar || DEFAULT_AVATAR)}" alt="record" />
           <div>
-            <div style="font-weight:900; color:var(--warn);">🏅 الرقم القياسي للتحدي الترفيهي: ${rec.score} نقطة</div>
+            <div style="font-weight:900; color:var(--gold-bright);">🏅 الرقم القياسي للتحدي الترفيهي: ${rec.score} نقطة</div>
             <div class="hint" style="margin:2px 0 0 0;">المحطم: <b>${escapeHtml(rec.playerName)}</b> ${rec.ingameName ? `(${escapeHtml(rec.ingameName)})` : ""}</div>
           </div>
         </div>
@@ -1195,27 +1793,59 @@ function renderAll() {
     } else {
       recEl.innerHTML = `
         <div>
-          <div style="font-weight:800; color:#ffffff;">🏅 تحدي الرقم القياسي للتسلية</div>
-          <div class="hint" style="margin:2px 0 0 0;">ادخل إلى صفحة اللاعب وجرب تحطيم الرقم القياسي ليظهر اسمك وصورتك هنا!</div>
+          <div style="font-weight:800; color:var(--text);">🏅 تحدي الرقم القياسي للتسلية</div>
+          <div class="hint" style="margin:2px 0 0 0;">ادخل إلى صفحتك وجرب تحطيم الرقم القياسي ليظهر اسمك وصورتك هنا!</div>
         </div>
         <span class="badge">0 نقطة مسجلة</span>
       `;
     }
   }
 
-  document.getElementById("newsFeedContainer").innerHTML = state.news.map(n => `
-    <div class="news-item">
-      <div class="news-title">${escapeHtml(n.title)}</div>
-      <div class="news-body">${escapeHtml(n.body)}</div>
-      <div class="news-date">${escapeHtml(n.date || "")}</div>
-    </div>
-  `).join("");
+  const upcomingBox = document.getElementById("homeUpcomingMatchesBox");
+  if (upcomingBox) {
+    const upcomingPool = activePlayer
+      ? state.matches.filter(m => (m.p1 === activePlayer.code || m.p2 === activePlayer.code) && m.status !== "confirmed")
+      : state.matches.filter(m => m.status !== "confirmed");
 
-  document.getElementById("quickSummaryBox").innerHTML = `
-    <span class="stat-pill">👥 اللاعبون: <b>${state.players.length}</b></span>
-    <span class="stat-pill">⚽ المباريات: <b>${state.matches.length}</b></span>
-    <span class="stat-pill">💬 المراسلات: <b>${state.chatEnabled ? "مفعلة" : "متوقفة"}</b></span>
-  `;
+    if (upcomingPool.length) {
+      upcomingBox.innerHTML = upcomingPool.slice(0, 3).map(m => {
+        const a = state.players.find(x => x.code === m.p1);
+        const b = state.players.find(x => x.code === m.p2);
+        return `
+          <div class="match-box" style="margin-bottom:8px;">
+            <div class="match-line">
+              <span><b>${escapeHtml(a ? a.name : m.p1)}</b> vs <b>${escapeHtml(b ? b.name : m.p2)}</b></span>
+              <span class="badge">مج ${escapeHtml(m.group)} · ${m.kickoffAt ? escapeHtml(m.kickoffAt.replace("T", " ")) : "بانتظار اللعب"}</span>
+            </div>
+          </div>
+        `;
+      }).join("");
+    } else {
+      upcomingBox.innerHTML = `<div class="match-box" style="margin-bottom:0;"><div class="hint" style="margin:0;">🕒 لا توجد مباراة قادمة حالياً، بانتظار جدولة المباريات.</div></div>`;
+    }
+  }
+
+  // 3. لوحة المتصدرين والهدافين السريعة في الرئيسية
+  const leadersBox = document.getElementById("homeLeadersBox");
+  if (leadersBox) {
+    const allStats = [...computeStandings("A"), ...computeStandings("B")];
+    const topPts = [...allStats].sort((a, b) => b.pts - a.pts || b.gf - a.gf)[0];
+    const topGoals = [...allStats].sort((a, b) => b.gf - a.gf)[0];
+    leadersBox.innerHTML = `
+      <div class="match-box" style="margin-bottom:8px;">
+        <div class="match-line">
+          <span>👑 المتصدر حالياً</span>
+          <span class="badge" style="color:var(--gold-bright);">${topPts ? `${escapeHtml(topPts.name)} (${topPts.pts} ن)` : "لا يوجد"}</span>
+        </div>
+      </div>
+      <div class="match-box" style="margin-bottom:0;">
+        <div class="match-line">
+          <span>⚽ الهداف الأبرز</span>
+          <span class="badge">${topGoals ? `${escapeHtml(topGoals.name)} (${topGoals.gf} أهداف)` : "لا يوجد"}</span>
+        </div>
+      </div>
+    `;
+  }
 
   const pWork = document.getElementById("playerWorkspace");
   if (activePlayer) {
@@ -1224,13 +1854,40 @@ function renderAll() {
     const confirmedCount = myMatches.filter(m => m.status === "confirmed").length;
     const disputedCount = myMatches.filter(m => m.status === "disputed").length;
     const personalAlert = (p.notifyAlerts !== false) ? state.alerts[p.code] : "";
-    let wins = 0, goals = 0;
+    const alertHist = state.personalAlertsHistory[p.code] || [];
+    const cred = getPlayerCredibilityStats(p.code);
+    let wins = 0, draws = 0, losses = 0, goals = 0, conceded = 0;
 
     myMatches.filter(m => m.status === "confirmed").forEach(m => {
       const myG = Number(m.p1 === p.code ? m.s1 : m.s2) || 0;
       const opG = Number(m.p1 === p.code ? m.s2 : m.s1) || 0;
       goals += myG;
+      conceded += opG;
       if (myG > opG) wins++;
+      else if (myG < opG) losses++;
+      else draws++;
+    });
+
+    const playedCount = wins + draws + losses;
+    const winRate = playedCount ? Math.round((wins / playedCount) * 100) : 0;
+    const avgGoals = playedCount ? (goals / playedCount).toFixed(1) : "0.0";
+
+    const nextMyMatch = myMatches.find(m => m.status !== "confirmed");
+    const nextOpCode = nextMyMatch ? (nextMyMatch.p1 === p.code ? nextMyMatch.p2 : nextMyMatch.p1) : "";
+    const nextOp = state.players.find(x => x.code === nextOpCode);
+    const h2hMatches = nextOpCode
+      ? myMatches.filter(m => m.status === "confirmed" && (m.p1 === nextOpCode || m.p2 === nextOpCode))
+      : [];
+
+    const groupRows = computeStandings(p.group);
+    const myRankIdx = groupRows.findIndex(r => r.code === p.code);
+    const secondPlace = groupRows[1];
+    const ptsGapToSecond = secondPlace && myRankIdx > 1 ? Math.max(0, (secondPlace.pts - (groupRows[myRankIdx]?.pts || 0)) + 1) : 0;
+
+    const filteredMatches = myMatches.filter(m => {
+      if (matchFilterMode === "upcoming") return m.status !== "confirmed";
+      if (matchFilterMode === "completed") return m.status === "confirmed";
+      return true;
     });
 
     const otherPlayers = state.players.filter(x => x.code !== p.code);
@@ -1243,6 +1900,9 @@ function renderAll() {
       (m.from === activePeerCode && m.to === p.code)
     );
 
+    const bestScoreVal = state.highScoreRecord?.playerName === p.name ? state.highScoreRecord.score : 0;
+    const computedLevel = Math.max(1, Math.floor((wins * 100 + goals * 25 + Number(bestScoreVal || 0)) / 100) + 1);
+
     pWork.innerHTML = `
       <div class="card" style="margin-bottom:14px;">
         ${personalAlert ? `<div class="alert-box">🚨 تنبيه من المنظم: ${escapeHtml(personalAlert)}</div>` : ""}
@@ -1252,65 +1912,250 @@ function renderAll() {
           <div class="player-chip">
             <img class="avatar-lg" src="${escapeHtml(getPlayerAvatar(p))}" alt="avatar" />
             <div>
-              <h3 style="margin:0;">${escapeHtml(p.name)} <span class="badge">${escapeHtml(p.ingameName)}</span> <span class="badge">مج ${escapeHtml(p.group)}</span></h3>
-              <div class="hint" style="margin:4px 0 0 0;">الكود: <code>${escapeHtml(p.code)}</code> · واتساب: <code>${escapeHtml(p.whatsapp)}</code></div>
+              <h3 style="margin:0;">${escapeHtml(p.name)} <span class="badge">${escapeHtml(p.ingameName)}</span> <span class="badge">مج ${escapeHtml(p.group)}</span> <span class="badge">🛡️ انضباط ${cred.score}%</span></h3>
+              <div class="hint" style="margin:4px 0 0 0;">المعرف: <code>${escapeHtml(p.code)}</code> · المستوى: <b>Level ${computedLevel}</b> · واتساب: <code>${escapeHtml(p.whatsapp)}</code></div>
             </div>
           </div>
-          <label class="btn-blue btn-sm" style="cursor:pointer;">
-            📷 صورة من الهاتف
-            <input type="file" accept="image/*" style="display:none;" onchange="handleAvatarUpload(this, '${p.code}')" />
-          </label>
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <button type="button" class="btn-ghost btn-sm" onclick="copyPlayerCode('${p.code}')">📋 نسخ الكود</button>
+            <label class="btn-blue btn-sm" style="cursor:pointer;">
+              📷 صورة من الهاتف
+              <input type="file" accept="image/*" style="display:none;" onchange="handleAvatarUpload(this, '${p.code}')" />
+            </label>
+          </div>
         </div>
 
         <div style="margin-top:10px;">
-          <span class="stat-pill">🏆 الفوز: <b>${wins}</b></span>
-          <span class="stat-pill">⚽ الأهداف: <b>${goals}</b></span>
-          <span class="stat-pill">🏅 أفضل رقمك: <b>${state.highScoreRecord?.playerName === p.name ? state.highScoreRecord.score : "—"}</b></span>
+          <span class="stat-pill">🏆 فوز: <b style="color:var(--gold-bright);">${wins}</b></span>
+          <span class="stat-pill">🤝 تعادل: <b>${draws}</b></span>
+          <span class="stat-pill">❌ خسارة: <b style="color:var(--danger);">${losses}</b></span>
+          <span class="stat-pill">⚽ أهدافك: <b>${goals}</b></span>
         </div>
 
         <div class="admin-subtabs" style="margin-top:12px; margin-bottom:0;">
-          <button type="button" class="subtab-btn ${activePlayerSubView === "overview" ? "active" : ""}" onclick="setPlayerSubView('overview')">⚽ مبارياتي</button>
-          <button type="button" class="subtab-btn ${activePlayerSubView === "chat" ? "active" : ""}" onclick="setPlayerSubView('chat')">💬 مراسلات اللاعبين</button>
+          <button type="button" class="subtab-btn ${activePlayerSubView === "dashboard" ? "active" : ""}" onclick="setPlayerSubView('dashboard')">⚡ حالتي الآن</button>
+          <button type="button" class="subtab-btn ${activePlayerSubView === "overview" ? "active" : ""}" onclick="setPlayerSubView('overview')">⚔️ مبارياتي (${myMatches.length})</button>
+          <button type="button" class="subtab-btn ${activePlayerSubView === "focus" ? "active" : ""}" onclick="setPlayerSubView('focus')">🎯 مركزي</button>
+          <button type="button" class="subtab-btn ${activePlayerSubView === "stats" ? "active" : ""}" onclick="setPlayerSubView('stats')">📈 إحصائياتي</button>
+          <button type="button" class="subtab-btn ${activePlayerSubView === "proof" ? "active" : ""}" onclick="setPlayerSubView('proof')">📸 الإثبات والدعم</button>
+          <button type="button" class="subtab-btn ${activePlayerSubView === "news" ? "active" : ""}" onclick="setPlayerSubView('news')">📰 الأخبار (${state.news.length})</button>
+          <button type="button" class="subtab-btn ${activePlayerSubView === "chat" ? "active" : ""}" onclick="setPlayerSubView('chat')">💬 مراسلات</button>
+          <button type="button" class="subtab-btn ${activePlayerSubView === "standings" ? "active" : ""}" onclick="setPlayerSubView('standings')">🏆 البطولة</button>
           <button type="button" class="subtab-btn ${activePlayerSubView === "game" ? "active" : ""}" onclick="setPlayerSubView('game')">🎮 لعبة التسلية</button>
           <button type="button" class="subtab-btn ${activePlayerSubView === "settings" ? "active" : ""}" onclick="setPlayerSubView('settings')">⚙️ إعداداتي</button>
         </div>
       </div>
 
+      ${activePlayerSubView === "dashboard" ? `
+        <div class="card" style="margin-bottom:14px;">
+          <h4>📊 حالتي الآن</h4>
+          <div class="status-cards-grid">
+            <div class="status-mini-box">
+              <div class="status-mini-label">حالة المشاركة</div>
+              <div class="status-mini-val" style="color:${p.eliminated ? "var(--danger)" : "var(--gold-bright)"};">${p.eliminated ? "مُقصى" : "نشط في البطولة"}</div>
+            </div>
+            <div class="status-mini-box">
+              <div class="status-mini-label">المجموعة والترتيب</div>
+              <div class="status-mini-val">مج ${escapeHtml(p.group)} · المركز ${myRankIdx >= 0 ? `#${myRankIdx + 1}` : "-"}</div>
+            </div>
+            <div class="status-mini-box">
+              <div class="status-mini-label">سجلك الرسمي</div>
+              <div class="status-mini-val"><span style="color:var(--gold-bright);">${wins} فوز</span> · ${draws} تعادل · <span style="color:var(--danger);">${losses} خسارة</span></div>
+            </div>
+            <div class="status-mini-box">
+              <div class="status-mini-label">الاعتراضات والنتائج</div>
+              <div class="status-mini-val">${confirmedCount} معتمدة · ${disputedCount} اعتراض</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h4>⚡ تنقل سريع</h4>
+          <div class="feature-grid">
+            <button type="button" class="feature-tile" onclick="setPlayerSubView('overview')">
+              <span class="ftile-ico">⚔️</span>
+              <span class="ftile-title">مبارياتي</span>
+              <span class="ftile-sub">عرض الفلتر وإرسال النتائج</span>
+            </button>
+            <button type="button" class="feature-tile" onclick="setPlayerSubView('focus')">
+              <span class="ftile-ico">🎯</span>
+              <span class="ftile-title">مركزي (المواجهة والفرص)</span>
+              <span class="ftile-sub">المواجهة القادمة وحاسبة التأهل</span>
+            </button>
+            <button type="button" class="feature-tile" onclick="setPlayerSubView('stats')">
+              <span class="ftile-ico">📈</span>
+              <span class="ftile-title">إحصائياتي وتنبيهاتي</span>
+              <span class="ftile-sub">نسبة الفوز وسجل التنبيهات</span>
+            </button>
+            <button type="button" class="feature-tile" onclick="setPlayerSubView('proof')">
+              <span class="ftile-ico">📸</span>
+              <span class="ftile-title">الإثبات والدعم</span>
+              <span class="ftile-sub">إرفاق إثبات أو إبلاغ عن مشكلة</span>
+            </button>
+            <button type="button" class="feature-tile" onclick="setPlayerSubView('chat')">
+              <span class="ftile-ico">💬</span>
+              <span class="ftile-title">تواصل اللاعبين</span>
+              <span class="ftile-sub">دردشة مباشرة مع الخصوم</span>
+            </button>
+            <button type="button" class="feature-tile" onclick="setPlayerSubView('game')">
+              <span class="ftile-ico">🎮</span>
+              <span class="ftile-title">لعبة التسلية</span>
+              <span class="ftile-sub">تحدي النقاط والرقم القياسي</span>
+            </button>
+          </div>
+        </div>
+      ` : ""}
+
+      ${activePlayerSubView === "focus" ? `
+        <div class="card" style="margin-bottom:14px;">
+          <h4>🎯 بطاقة المواجهة القادمة البارزة</h4>
+          ${nextMyMatch ? `
+            <div class="match-box">
+              <div class="match-line">
+                <span class="badge">مج ${escapeHtml(nextMyMatch.group)}</span>
+                <span class="badge">${isMatchTimeReached(nextMyMatch) ? "🟢 وقت اللعب متاح" : "⏳ بانتظار الموعد"}</span>
+              </div>
+              <div style="margin-top:8px; font-weight:800; font-size:1rem;">
+                ضد: ${escapeHtml(nextOp ? nextOp.name : nextOpCode)} <span class="badge">${escapeHtml(nextOp ? nextOp.ingameName : "")}</span>
+              </div>
+              <div class="hint" style="margin:6px 0;">
+                الموعد: <b>${nextMyMatch.kickoffAt ? escapeHtml(nextMyMatch.kickoffAt.replace("T", " ")) : "يُحدد حسب الاتفاق / المنظم"}</b>
+              </div>
+              ${state.chatEnabled && nextOpCode ? `
+                <button type="button" class="btn-primary btn-sm" onclick="openDirectOpponentChat('${escapeHtml(nextOpCode)}')">💬 مراسلة الخصم فوراً</button>
+              ` : ""}
+            </div>
+          ` : `<p class="hint">لا توجد مواجهة قادمة معلقة حالياً.</p>`}
+
+          <h4>🤝 سجل المواجهات المباشرة ضد الخصم</h4>
+          ${h2hMatches.length ? h2hMatches.map(hm => `
+            <div class="match-box">نتيجة سابقة: <b>${escapeHtml(hm.p1)}</b> (${hm.s1} - ${hm.s2}) <b>${escapeHtml(hm.p2)}</b></div>
+          `).join("") : `<p class="hint">لا توجد لقاءات سابقة معتمدة مع الخصم الحالي بعد.</p>`}
+
+          <h4>🧮 حاسبة فرص التأهل في المجموعة ${escapeHtml(p.group)}</h4>
+          <div class="hint" style="margin:0;">
+            ترتيبك الحالي: <b>${myRankIdx >= 0 ? `#${myRankIdx + 1}` : "-"}</b> · نقاطك: <b>${groupRows[myRankIdx]?.pts || 0}</b> ·
+            ${ptsGapToSecond > 0 ? `تحتاج إلى <b>${ptsGapToSecond}</b> نقطة إضافية لمزاحمة المركز الثاني.` : "أنت في موقع تنافسي قوي داخل المجموعة."}
+          </div>
+        </div>
+      ` : ""}
+
+      ${activePlayerSubView === "stats" ? `
+        <div class="card" style="margin-bottom:14px;">
+          <h4>📈 إحصائيات الأداء التفصيلية والانضباط</h4>
+          <div class="status-cards-grid" style="margin-bottom:12px;">
+            <div class="status-mini-box">
+              <div class="status-mini-label">نسبة الفوز</div>
+              <div class="status-mini-val" style="color:var(--gold-bright);">${winRate}%</div>
+            </div>
+            <div class="status-mini-box">
+              <div class="status-mini-label">معدل تسجيل الأهداف</div>
+              <div class="status-mini-val">${avgGoals} هدف / مباراة</div>
+            </div>
+            <div class="status-mini-box">
+              <div class="status-mini-label">أهداف مسجلة / مستقبلة</div>
+              <div class="status-mini-val">${goals} / ${conceded}</div>
+            </div>
+            <div class="status-mini-box">
+              <div class="status-mini-label">شارة الانضباط والمصداقية</div>
+              <div class="status-mini-val">${cred.score}% (${cred.confirmed} معتمدة · ${cred.disputed} اعتراض)</div>
+            </div>
+          </div>
+
+          <h4>🔔 سجل التنبيهات والقرارات الشخصية</h4>
+          ${alertHist.length ? alertHist.map(ah => `
+            <div class="match-box"><div style="font-weight:700;">${escapeHtml(ah.msg)}</div><div class="news-date">${escapeHtml(ah.time)}</div></div>
+          `).join("") : `<p class="hint">لا توجد تنبيهات سابقة مسجلة لحسابك.</p>`}
+
+          <h4>🧩 تخصيص عرض الصفحة الشخصية</h4>
+          ${playerCardOrder.map((k, idx) => `
+            <div class="match-line" style="border-bottom:1px solid var(--border); padding:5px 0;">
+              <span>${idx + 1}. قسم <b>${escapeHtml(k)}</b></span>
+              <span style="display:flex; gap:4px;">
+                <button type="button" class="btn-ghost btn-sm" onclick="movePlayerCardOrder('${k}', -1)">⬆️</button>
+                <button type="button" class="btn-ghost btn-sm" onclick="movePlayerCardOrder('${k}', 1)">⬇️</button>
+              </span>
+            </div>
+          `).join("")}
+        </div>
+      ` : ""}
+
+      ${activePlayerSubView === "proof" ? `
+        <div class="card" style="margin-bottom:14px;">
+          <h4>📸 إرفاق إثبات النتيجة أو لقطة الشاشة</h4>
+          <p class="hint">اختر مباراة وأرفق وصف الإثبات أو رابط الصورة لتوثيق النتيجة عند وجود خلاف.</p>
+          ${myMatches.length ? myMatches.map(m => `
+            <div class="match-box">
+              <div class="match-line"><span>مباراة #${m.id}: <b>${escapeHtml(m.p1)}</b> vs <b>${escapeHtml(m.p2)}</b></span><span class="badge">${escapeHtml(m.status)}</span></div>
+              <div class="row" style="margin-top:6px; margin-bottom:0;">
+                <input type="text" id="proof_${m.id}" value="${escapeHtml(m.proofNote || "")}" placeholder="وصف الإثبات أو رابط الصورة..." />
+                <button type="button" class="btn-blue btn-sm" onclick="saveMatchProofNote(${m.id})">💾 حفظ الإثبات</button>
+              </div>
+            </div>
+          `).join("") : `<p class="hint">لا توجد مباريات متاحة.</p>`}
+        </div>
+
+        <div class="card">
+          <h4>🐞 إبلاغ عن مشكلة</h4>
+          <p class="hint">أخبر المنظم بأي مشكل واجهته في المباراة أو الحساب أو التطبيق.</p>
+          <div class="row">
+            <textarea id="issueReportInput" rows="3" placeholder="اكتب تفاصيل المشكلة هنا..."></textarea>
+          </div>
+          <div class="row" style="margin-bottom:0;">
+            <button type="button" class="btn-danger" onclick="submitIssueReport('${p.code}')">📤 إرسال الإبلاغ للمنظم</button>
+            <button type="button" class="btn-wa" onclick="openOrganizerWhatsapp('السلام عليكم المنظم، أود الإبلاغ عن مشكلة في البطولة')">💬 مراسلة عبر واتساب</button>
+          </div>
+        </div>
+      ` : ""}
+
       ${activePlayerSubView === "overview" ? `
         <div class="card">
-          <h4>📅 مبارياتك <span class="badge">${myMatches.length} مباراة</span></h4>
-          <div style="margin-bottom:10px;">
-            <span class="stat-pill">✅ معتمدة: <b>${confirmedCount}</b></span>
-            <span class="stat-pill">⚠️ اعتراضات: <b>${disputedCount}</b></span>
+          <h4>🏆 سجل المباريات <span class="badge">${filteredMatches.length} مباراة</span></h4>
+
+          <div class="filter-pills" role="group" aria-label="فلترة المباريات">
+            <button type="button" class="filter-pill-btn ${matchFilterMode === "all" ? "active" : ""}" onclick="setMatchFilterMode('all')">الكل (${myMatches.length})</button>
+            <button type="button" class="filter-pill-btn ${matchFilterMode === "upcoming" ? "active" : ""}" onclick="setMatchFilterMode('upcoming')">القادمة (${myMatches.filter(m => m.status !== "confirmed").length})</button>
+            <button type="button" class="filter-pill-btn ${matchFilterMode === "completed" ? "active" : ""}" onclick="setMatchFilterMode('completed')">المنتهية (${confirmedCount})</button>
           </div>
-          ${myMatches.length ? myMatches.map(m => {
+
+          ${filteredMatches.length ? filteredMatches.map(m => {
             const opCode = m.p1 === p.code ? m.p2 : m.p1;
             const op = state.players.find(x => x.code === opCode);
             const myVal = m.p1 === p.code ? (m.s1 ?? "") : (m.s2 ?? "");
             const opVal = m.p1 === p.code ? (m.s2 ?? "") : (m.s1 ?? "");
             const timeOpen = isMatchTimeReached(m);
             const pairBlock = getBlockedPairInfo(m.p1, m.p2);
-            const statusLabel = m.status === "confirmed"
-              ? `✅ ${m.s1} - ${m.s2}`
-              : m.status === "disputed"
-                ? `⚠️ معترض عليها (${m.s1}-${m.s2})`
-                : m.status === "reported"
-                  ? `⏳ بانتظار المنظم (${m.s1}-${m.s2})`
-                  : "🕒 لم تُلعب";
+
+            let outcomeBadge = "🕒 لم تُلعب";
+            if (m.status === "confirmed") {
+              const myG = Number(m.p1 === p.code ? m.s1 : m.s2) || 0;
+              const opG = Number(m.p1 === p.code ? m.s2 : m.s1) || 0;
+              outcomeBadge = myG > opG ? `🏆 فوز (${m.s1}-${m.s2})` : myG < opG ? `❌ خسارة (${m.s1}-${m.s2})` : `🤝 تعادل (${m.s1}-${m.s2})`;
+            } else if (m.status === "disputed") {
+              outcomeBadge = `⚠️ معترض (${m.s1}-${m.s2})`;
+            } else if (m.status === "reported") {
+              outcomeBadge = `⏳ بانتظار الاعتماد (${m.s1}-${m.s2})`;
+            }
 
             return `
               <div class="match-box">
                 <div class="match-line">
+                  <span class="badge">مج ${escapeHtml(m.group)}</span>
+                  <span class="badge">${outcomeBadge}${m.locked ? " · 🔒 مقفلة" : ""}</span>
+                </div>
+
+                <div class="match-line" style="margin-top:6px;">
                   <div class="player-chip">
                     <img class="avatar-sm" src="${escapeHtml(getPlayerAvatar(p))}" alt="me" />
                     <span><b>${escapeHtml(p.name)}</b> ضد</span>
                     <img class="avatar-sm" src="${escapeHtml(getPlayerAvatar(op))}" alt="op" />
                     <span><b>${escapeHtml(op ? op.name : opCode)}</b></span>
                   </div>
-                  <span class="badge">${statusLabel}</span>
+                  ${state.chatEnabled ? `<button type="button" class="btn-ghost btn-sm" onclick="openDirectOpponentChat('${escapeHtml(opCode)}')">💬 راسل الخصم</button>` : ""}
                 </div>
 
-                ${m.kickoffAt ? `<div class="hint" style="margin:4px 0 6px 0; font-size:0.78rem;">🗓️ موعد المباراة: <b>${escapeHtml(m.kickoffAt.replace("T", " "))}</b></div>` : ""}
+                ${m.kickoffAt ? `<div class="hint" style="margin:4px 0 6px 0; font-size:0.78rem;">🗓️ موعد المباراة: <b>${escapeHtml(m.kickoffAt.replace("T", " "))}</b> · مهلة: <b>${m.deadlineMinutes || 30} د</b></div>` : ""}
+                ${m.proofNote ? `<div class="hint" style="margin:2px 0 6px 0; font-size:0.78rem;">📸 إثبات: <b>${escapeHtml(m.proofNote)}</b></div>` : ""}
 
                 ${m.disputeReason ? `
                   <div class="alert-box" style="margin:6px 0 8px 0; padding:8px 10px;">
@@ -1322,11 +2167,13 @@ function renderAll() {
                   <div class="alert-box danger-box" style="margin-top:8px; margin-bottom:0;">
                     ⛔ تم إيقاف إدخال النتائج لكلا الطرفين (${escapeHtml(pairBlock.reason || "عدم المصداقية")}).
                   </div>
+                ` : m.locked ? `
+                  <div class="hint" style="margin:6px 0 0 0;">🔒 تم اعتماد وقفل هذه المباراة نهائياً.</div>
                 ` : !timeOpen && m.status !== "confirmed" ? `
                   <div class="alert-box" style="margin-top:8px; margin-bottom:0;">
                     ⏳ لا يمكن إدخال النتيجة قبل حلول الوقت المحدد من طرف المنظم.
                   </div>
-                ` : m.status !== "confirmed" && !p.eliminated ? `
+                ` : m.status !== "confirmed" && !p.eliminated && !p.suspended ? `
                   <div class="row" style="margin-top:8px; margin-bottom:0; align-items:flex-end;">
                     <div class="field" style="margin-bottom:0;">
                       <label for="s1_${m.id}">أهدافك (${escapeHtml(p.code)})</label>
@@ -1342,13 +2189,21 @@ function renderAll() {
                 ` : ""}
               </div>
             `;
-          }).join("") : `<p class="hint">لا توجد مباريات مسجلة لك حالياً.</p>`}
+          }).join("") : `<p class="hint">لا توجد مباريات مطابقة لهذا الفلتر حالياً.</p>`}
+        </div>
+      ` : ""}
+
+      ${activePlayerSubView === "news" ? `
+        <div class="card">
+          <h3>📰 أخبار البطولة والتفاعل بالإيموجي</h3>
+          <p class="hint">تفاعل على كل خبر بالإيموجي المناسب (ضحك 😂، تعصب 😡، حزن 😢، إعجاب 👍، دعم 🔥).</p>
+          ${renderNewsFeedHTML(p)}
         </div>
       ` : ""}
 
       ${activePlayerSubView === "chat" ? `
         <div class="card">
-          <h4>💬 مراسلات اللاعبين</h4>
+          <h4>💬 مراسلات اللاعبين المباشرة</h4>
           ${!state.chatEnabled ? `
             <div class="alert-box">🔒 تم إيقاف مراسلات اللاعبين من طرف المنظم حالياً.</div>
           ` : otherPlayers.length ? `
@@ -1399,14 +2254,30 @@ function renderAll() {
         </div>
       ` : ""}
 
+      ${activePlayerSubView === "standings" ? `
+        <div>
+          ${renderStandingsHTML()}
+          <div class="card" style="margin-bottom:12px;">
+            <h3>🏆 الأدوار الإقصائية</h3>
+            <div class="bracket">${renderKnockoutHTML()}</div>
+          </div>
+          <div class="card">
+            <h3>⭐ الصدارة والجوائز</h3>
+            ${renderAwardsHTML()}
+          </div>
+        </div>
+      ` : ""}
+
       ${activePlayerSubView === "game" ? `
         <div class="card" style="text-align:center;">
           <h4>🎮 لعبة التسلية — تحدي الملعب</h4>
-          <p class="hint">اجمع الكرات الخضراء (+10 نقاط) وتفادى الكرات الحمراء. إذا حطمت الرقم القياسي سيظهر اسمك في الشاشة الرئيسية!</p>
+          <p class="hint">اجمع الكرات الذهبية (+10 نقاط) وتفادى الكرات الحمراء. إذا حطمت الرقم القياسي سيظهر اسمك في الشاشة الرئيسية!</p>
           <canvas id="miniGameCanvas" class="game-canvas"></canvas>
           <button type="button" class="btn-primary" onclick="startMiniGame('${p.code}')">▶️ بدء جولة جديدة</button>
         </div>
       ` : ""}
+
+      ${activePlayerSubView === "more" ? renderMoreMenuHTML(p) : ""}
 
       ${activePlayerSubView === "settings" ? `
         <div class="card">
@@ -1427,85 +2298,62 @@ function renderAll() {
     `;
   } else {
     pWork.innerHTML = `
+      <div class="card" style="margin-bottom:12px;">
+        <div class="pro-pill" style="margin-bottom:8px;">صفحة اللاعب</div>
+        <h3>👤 ادخل إلى صفحتك الشخصية</h3>
+        <p class="hint">اكتب كودك (مثل <code>PES-101</code>) أو نمرة الواتساب ثم اضغط «دخول إلى صفحتي» لعرض الأخبار، المباريات، المراسلات، واللعبة.</p>
+        <div class="row" style="margin-bottom:0; align-items:flex-end;">
+          <div class="field" style="margin-bottom:0;">
+            <label for="playerTabLoginInput">الكود أو نمرة الواتساب</label>
+            <input type="text" id="playerTabLoginInput" placeholder="مثال: PES-101 أو 0712345678..." />
+          </div>
+          <button type="button" class="btn-primary" onclick="loginFromPlayerTab()">🎮 دخول إلى صفحتي</button>
+        </div>
+      </div>
+
       <div class="card">
-        <h3>👤 صفحة اللاعب</h3>
-        <p class="hint">سجل الدخول عبر زر «دخول إلى صفحتي» بالكود أو نمرة الواتساب للوصول إلى ملفك، المراسلات، الإعدادات، ولعبة التسلية.</p>
+        <h3>📰 أخبار البطولة والتفاعل بالإيموجي</h3>
+        <p class="hint">سجل الدخول إلى صفحتك للتفاعل بالإيموجي على الأخبار.</p>
+        ${renderNewsFeedHTML(null)}
       </div>
     `;
   }
 
-  document.getElementById("groupsContainer").innerHTML = ["A", "B"].map(g => {
-    const rows = computeStandings(g);
-    return `
-      <div class="card">
-        <h3>📊 المجموعة ${g}</h3>
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr><th>#</th><th class="left-cell">اللاعب</th><th>لعب</th><th>ف</th><th>ت</th><th>خ</th><th>أهداف</th><th>نقاط</th></tr>
-            </thead>
-            <tbody>
-              ${rows.map((r, i) => `
-                <tr style="${r.eliminated ? "opacity:0.45;" : ""}">
-                  <td>${i + 1}</td>
-                  <td class="left-cell">
-                    <div class="player-chip">
-                      <img class="avatar-sm" src="${escapeHtml(getPlayerAvatar(r))}" alt="p" />
-                      <div>
-                        <div><b>${escapeHtml(r.name)}</b> ${r.eliminated ? '<span class="badge">مُقصى</span>' : ""}</div>
-                        <div style="font-size:0.74rem; color:var(--muted);">${escapeHtml(r.ingameName || "")}</div>
-                      </div>
-                    </div>
-                  </td>
-                  <td>${r.mp}</td><td>${r.w}</td><td>${r.d}</td><td>${r.l}</td>
-                  <td>${r.gf}:${r.ga}</td>
-                  <td style="color:var(--accent); font-weight:800;">${r.pts}</td>
-                </tr>
-              `).join("")}
-            </tbody>
-          </table>
-        </div>
-      </div>
-    `;
-  }).join("");
-
-  const bracketHtml = state.knockout.map((k, idx) => `
-    <div class="match-box">
-      <div style="color:var(--accent); font-weight:800; margin-bottom:6px;">${escapeHtml(k.round)}</div>
-      <div class="match-line">
-        <span>${escapeHtml(k.p1)}</span>
-        ${isAdmin && idx < 2 ? `<button type="button" class="btn-primary btn-sm" onclick="setKnockoutWinner(${idx}, '${k.p1.replace(/'/g, "\\'")}')">تأهيل</button>` : ""}
-      </div>
-      <div class="match-line">
-        <span>${escapeHtml(k.p2)}</span>
-        ${isAdmin && idx < 2 ? `<button type="button" class="btn-primary btn-sm" onclick="setKnockoutWinner(${idx}, '${k.p2.replace(/'/g, "\\'")}')">تأهيل</button>` : ""}
-      </div>
-      <div class="hint" style="margin:6px 0 0 0; font-size:0.8rem;">الحالة: ${escapeHtml(k.score)}</div>
-    </div>
-  `).join("");
-  document.getElementById("bracketContainer").innerHTML = bracketHtml;
-  document.getElementById("adminKnockoutBracket").innerHTML = bracketHtml;
-
-  const allStats = [...computeStandings("A"), ...computeStandings("B")];
-  const topScorer = [...allStats].sort((a, b) => b.gf - a.gf)[0];
-  const bestDefense = [...allStats].sort((a, b) => a.ga - b.ga)[0];
-  document.getElementById("awardsContainer").innerHTML = `
-    <div class="card"><h3>👟 هداف البطولة</h3><p style="font-size:1.15rem; font-weight:700; color:var(--accent); margin:0;">${topScorer ? `${escapeHtml(topScorer.name)} (${topScorer.gf} أهداف)` : "لا يوجد"}</p></div>
-    <div class="card"><h3>🛡️ أقوى خط دفاع</h3><p style="font-size:1.15rem; font-weight:700; color:var(--blue); margin:0;">${bestDefense ? `${escapeHtml(bestDefense.name)} (عليه ${bestDefense.ga} أهداف)` : "لا يوجد"}</p></div>
-  `;
-
   if (isAdmin) {
-    const disputedCount = state.matches.filter(m => m.status === "disputed").length;
+    const disputedMatches = state.matches.filter(m => m.status === "disputed");
     document.getElementById("adminKpiBar").innerHTML = `
       <div class="kpi-box"><div class="kpi-label">عدد اللاعبين</div><div class="kpi-val">${state.players.length}</div></div>
       <div class="kpi-box"><div class="kpi-label">المباريات</div><div class="kpi-val">${state.matches.length}</div></div>
-      <div class="kpi-box"><div class="kpi-label">اعتراضات النتائج</div><div class="kpi-val" style="color:var(--warn);">${disputedCount}</div></div>
+      <div class="kpi-box"><div class="kpi-label">اعتراضات النتائج</div><div class="kpi-val" style="color:var(--warn);">${disputedMatches.length}</div></div>
       <div class="kpi-box"><div class="kpi-label">أطراف موقوفة</div><div class="kpi-val" style="color:var(--danger);">${state.blockedPairs.length}</div></div>
     `;
 
     if (!rulesInitializedInEditor && !isUserTyping()) {
       document.getElementById("rulesEditorInput").value = state.rulesText;
       rulesInitializedInEditor = true;
+    }
+
+    const stageSel = document.getElementById("stageSelect");
+    if (stageSel && !isUserTyping()) stageSel.value = state.tournamentStage || "المجموعات";
+
+    const schedInp = document.getElementById("scheduledUpdateAtInput");
+    if (schedInp && !isUserTyping()) schedInp.value = state.scheduledUpdateAt || "";
+
+    const playerOpts = state.players.map(p => `<option value="${escapeHtml(p.code)}">${escapeHtml(p.name)} (${escapeHtml(p.code)})</option>`).join("");
+    const moveSel = document.getElementById("movePlayerSelect");
+    const editSel = document.getElementById("editPlayerSelect");
+    if (moveSel && !isUserTyping()) {
+      const prevM = moveSel.value;
+      moveSel.innerHTML = playerOpts;
+      if (prevM && state.players.some(p => p.code === prevM)) moveSel.value = prevM;
+    }
+    if (editSel && !isUserTyping()) {
+      const prevE = editSel.value;
+      editSel.innerHTML = playerOpts;
+      if (prevE && state.players.some(p => p.code === prevE)) editSel.value = prevE;
+      if (!document.getElementById("editPlayerNameInput")?.value && state.players[0]) {
+        window.fillEditPlayerForm();
+      }
     }
 
     document.getElementById("adminGroupAssignments").innerHTML = state.players.map(p => `
@@ -1521,6 +2369,22 @@ function renderAll() {
       </div>
     `).join("");
 
+    const adminBracketHtml = state.knockout.map((k, idx) => `
+      <div class="match-box">
+        <div style="color:var(--gold-bright); font-weight:800; margin-bottom:6px;">${escapeHtml(k.round)}</div>
+        <div class="match-line">
+          <span>${escapeHtml(k.p1)}</span>
+          ${idx < 2 ? `<button type="button" class="btn-primary btn-sm" onclick="setKnockoutWinner(${idx}, '${k.p1.replace(/'/g, "\\'")}')">تأهيل</button>` : ""}
+        </div>
+        <div class="match-line">
+          <span>${escapeHtml(k.p2)}</span>
+          ${idx < 2 ? `<button type="button" class="btn-primary btn-sm" onclick="setKnockoutWinner(${idx}, '${k.p2.replace(/'/g, "\\'")}')">تأهيل</button>` : ""}
+        </div>
+        <div class="hint" style="margin:6px 0 0 0; font-size:0.8rem;">الحالة: ${escapeHtml(k.score)}</div>
+      </div>
+    `).join("");
+    document.getElementById("adminKnockoutBracket").innerHTML = adminBracketHtml;
+
     const searchQ = (document.getElementById("playerSearchInput")?.value || "").trim().toLowerCase();
     const filteredPlayers = state.players.filter(p => {
       if (!searchQ) return true;
@@ -1532,31 +2396,35 @@ function renderAll() {
       );
     });
 
-    document.getElementById("adminPlayersCodesList").innerHTML = filteredPlayers.map(p => `
-      <div class="match-box">
-        <div class="match-line">
-          <span class="player-chip">
-            <img class="avatar-sm" src="${escapeHtml(getPlayerAvatar(p))}" alt="p" />
-            <span><b>${escapeHtml(p.name)}</b> — الكود: <code>${escapeHtml(p.code)}</code></span>
-          </span>
-          <span class="badge">${p.eliminated ? "⛔ مُقصى" : `مج ${escapeHtml(p.group)}`}</span>
+    document.getElementById("adminPlayersCodesList").innerHTML = filteredPlayers.map(p => {
+      const cred = getPlayerCredibilityStats(p.code);
+      return `
+        <div class="match-box">
+          <div class="match-line">
+            <span class="player-chip">
+              <img class="avatar-sm" src="${escapeHtml(getPlayerAvatar(p))}" alt="p" />
+              <span><b>${escapeHtml(p.name)}</b> — الكود: <code>${escapeHtml(p.code)}</code></span>
+            </span>
+            <span class="badge">${p.eliminated ? "⛔ مُقصى" : p.suspended ? "⏸️ موقوف مؤقتاً" : `مج ${escapeHtml(p.group)}`} · مصداقية ${cred.score}%</span>
+          </div>
+          <div class="hint" style="margin:6px 0 8px 0; font-size:0.8rem;">
+            اللعبة: <b>${escapeHtml(p.ingameName || "-")}</b> · واتساب: <b>${escapeHtml(p.whatsapp || "-")}</b> · معتمدة: <b>${cred.confirmed}</b> · اعتراضات: <b>${cred.disputed}</b>
+          </div>
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <button type="button" class="btn-ghost btn-sm" onclick="copyPlayerCode('${p.code}')">📋 نسخ</button>
+            <button type="button" class="btn-wa btn-sm" onclick="sendWhatsappTemplate('${p.code}', 'match')">💬 موعد</button>
+            <button type="button" class="btn-wa btn-sm" onclick="sendWhatsappTemplate('${p.code}', 'qualified')">🏅 تأهل</button>
+            <button type="button" class="btn-warn btn-sm" onclick="toggleSuspendPlayer('${p.code}')">${p.suspended ? "تفعيل" : "تجميد"}</button>
+            <button type="button" class="btn-warn btn-sm" onclick="toggleEliminatePlayer('${p.code}')">${p.eliminated ? "إعادة" : "إقصاء"}</button>
+            <button type="button" class="btn-danger btn-sm" onclick="removePlayer('${p.code}')">حذف</button>
+          </div>
         </div>
-        <div class="hint" style="margin:6px 0 8px 0; font-size:0.8rem;">
-          اللعبة: <b>${escapeHtml(p.ingameName || "-")}</b> · واتساب: <b>${escapeHtml(p.whatsapp || "-")}</b> · دوري سابق: <b>${escapeHtml(p.pastTourney || "لا")}</b>
-        </div>
-        <div style="display:flex; gap:6px; flex-wrap:wrap;">
-          <button type="button" class="btn-ghost btn-sm" onclick="copyPlayerCode('${p.code}')">📋 نسخ الكود</button>
-          <button type="button" class="btn-wa btn-sm" onclick="messagePlayerWhatsapp('${p.code}')">💬 واتساب</button>
-          <button type="button" class="btn-warn btn-sm" onclick="toggleEliminatePlayer('${p.code}')">${p.eliminated ? "إعادة" : "إقصاء"}</button>
-          <button type="button" class="btn-danger btn-sm" onclick="removePlayer('${p.code}')">حذف</button>
-        </div>
-      </div>
-    `).join("");
+      `;
+    }).join("");
 
     const alertSel = document.getElementById("alertPlayerSelect");
     const b1Sel = document.getElementById("blockP1Select");
     const b2Sel = document.getElementById("blockP2Select");
-    const playerOpts = state.players.map(p => `<option value="${escapeHtml(p.code)}">${escapeHtml(p.name)} (${escapeHtml(p.code)})</option>`).join("");
 
     if (alertSel && !isUserTyping()) {
       const prevA = alertSel.value;
@@ -1584,28 +2452,49 @@ function renderAll() {
         `).join("")
       : `<div class="hint" style="margin:0;">لا توجد أطراف موقوفة حالياً.</div>`;
 
+    document.getElementById("adminDisputesList").innerHTML = disputedMatches.length
+      ? disputedMatches.map(m => `
+          <div class="match-box">
+            <div class="match-line">
+              <span>⚠️ مباراة #${m.id} (مج ${escapeHtml(m.group)}): <b>${escapeHtml(m.p1)}</b> (${m.s1} - ${m.s2}) <b>${escapeHtml(m.p2)}</b></span>
+              <button type="button" class="btn-primary btn-sm" onclick="adminConfirmMatch(${m.id})">✅ حسم واعتماد</button>
+            </div>
+            <div class="hint" style="margin:6px 0 0 0;">سبب الاعتراض: <b>${escapeHtml(m.disputeReason || "-")}</b>${m.proofNote ? ` · إثبات: <b>${escapeHtml(m.proofNote)}</b>` : ""}</div>
+          </div>
+        `).join("")
+      : `<p class="hint">لا توجد اعتراضات معلقة حالياً.</p>`;
+
     if (!isUserTyping()) {
       document.getElementById("adminMatchesList").innerHTML = state.matches.map(m => `
         <div class="match-box">
           <div class="match-line">
             <span>مج ${escapeHtml(m.group)}: <b>${escapeHtml(m.p1)}</b> vs <b>${escapeHtml(m.p2)}</b></span>
-            <span class="badge">${escapeHtml(m.status)}</span>
+            <span class="badge">${escapeHtml(m.status)}${m.locked ? " · 🔒" : ""}</span>
           </div>
+          ${m.proofNote ? `<div class="hint" style="margin:4px 0;">📸 إثبات: <b>${escapeHtml(m.proofNote)}</b></div>` : ""}
           ${m.disputeReason ? `<div class="alert-box" style="margin:6px 0; padding:7px 9px;">⚠️ اعتراض: ${escapeHtml(m.disputeReason)}</div>` : ""}
           <div class="row" style="margin-top:6px;">
             <input type="datetime-local" id="kickoff_${m.id}" value="${escapeHtml(m.kickoffAt || "")}" />
-            <button type="button" class="btn-ghost btn-sm" onclick="setMatchKickoff(${m.id})">🗓️ حفظ الوقت</button>
+            <input type="number" id="deadline_${m.id}" value="${m.deadlineMinutes || 30}" min="1" title="مهلة الاعتماد التلقائي بالدقائق" style="max-width:95px;" />
+            <label class="check-row" style="margin:0; font-size:0.78rem;">
+              <input type="checkbox" id="autoconfirm_${m.id}" ${m.autoConfirmEnabled ? "checked" : ""} />
+              <span>اعتماد تلقائي</span>
+            </label>
+            <button type="button" class="btn-ghost btn-sm" onclick="setMatchTimingAndPolicy(${m.id})">🗓️ حفظ</button>
           </div>
           <div class="row" style="margin-top:6px; margin-bottom:0;">
             <input type="number" id="adm_s1_${m.id}" value="${m.s1 ?? 0}" style="max-width:85px;" />
             <input type="number" id="adm_s2_${m.id}" value="${m.s2 ?? 0}" style="max-width:85px;" />
             <button type="button" class="btn-primary" onclick="adminConfirmMatch(${m.id})">اعتماد</button>
+            <button type="button" class="btn-ghost btn-sm" onclick="toggleMatchLock(${m.id})">${m.locked ? "🔓 فتح" : "🔒 قفل"}</button>
           </div>
         </div>
       `).join("");
     }
 
-    document.getElementById("auditLogBox").innerHTML = state.logs.map(l => `<div>${escapeHtml(l)}</div>`).join("");
+    const logQ = (document.getElementById("logFilterInput")?.value || "").trim().toLowerCase();
+    const visibleLogs = state.logs.filter(l => !logQ || String(l).toLowerCase().includes(logQ));
+    document.getElementById("auditLogBox").innerHTML = visibleLogs.map(l => `<div>${escapeHtml(l)}</div>`).join("");
     if (typeof window.syncAdminTrackSelect === "function") window.syncAdminTrackSelect();
   }
 
@@ -1627,6 +2516,39 @@ setInterval(() => {
   const s = String(remSec % 60).padStart(2, "0");
   const el = document.getElementById("roundTimer");
   if (el) el.textContent = `${m}:${s}`;
+
+  // الاعتماد التلقائي للنتائج بعد انتهاء المهلة بدون اعتراض
+  let autoChanged = false;
+  state.matches.forEach(match => {
+    if (match.status === "reported" && match.autoConfirmEnabled && Number(match.reportedAt || 0) > 0) {
+      const deadlineMs = (Number(match.deadlineMinutes || 30)) * 60 * 1000;
+      if (Date.now() - Number(match.reportedAt) >= deadlineMs) {
+        match.status = "confirmed";
+        match.locked = true;
+        addLog(`⚡ اعتماد تلقائي لنتيجة المباراة #${match.id} بعد انتهاء المهلة.`);
+        autoChanged = true;
+      }
+    }
+  });
+  if (autoChanged && currentUser && currentUser.role === "admin") {
+    saveState();
+  }
+
+  if (state.updateMode && Number(state.updateEndsAt || 0) > 0) {
+    const leftSec = Math.max(0, Math.floor((Number(state.updateEndsAt) - Date.now()) / 1000));
+    const um = String(Math.floor(leftSec / 60)).padStart(2, "0");
+    const us = String(leftSec % 60).padStart(2, "0");
+    const uEl = document.getElementById("updateCountdownTimer");
+    if (uEl) uEl.textContent = `${um}:${us}`;
+
+    if (leftSec <= 0) {
+      state.updateMode = false;
+      state.appOnline = true;
+      state.updateEndsAt = 0;
+      addLog("انتهاء وقت التحديث وفتح التطبيق تلقائياً.");
+      saveState();
+    }
+  }
 }, 1000);
 
 renderAll();

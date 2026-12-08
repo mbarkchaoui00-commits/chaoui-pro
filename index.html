@@ -13,7 +13,7 @@
     <div class="intro-card">
       <div class="intro-crest">⚽</div>
       <div class="intro-title" id="introTournamentTitle">CHAOUI-PRO LEAGUE</div>
-      <div class="intro-sub">منصة البطولات الاحترافية — استعداد كامل للانطلاق</div>
+      <div class="intro-sub">مرحباً بك — منصة البطولات الاحترافية</div>
       <div class="intro-bar"><span id="introProgressFill"></span></div>
       <button type="button" class="btn-ghost btn-sm intro-skip-btn" onclick="skipIntroSplash()">تخطي</button>
     </div>
@@ -23,34 +23,52 @@
   <div id="liveBanner" class="banner">📢 مرحباً بكم في بطولة Chaoui-Pro الرسمية!</div>
 
   <!-- الهيدر العلوي -->
-  <header>
+  <header class="app-header">
     <div class="header-inner">
       <div class="brand" onclick="promptAdminQuick()" title="دخول المنظم">
-        ⚽ <span id="headerTournamentTitle">CHAOUI-PRO LEAGUE</span>
+        <span class="brand-badge">1VS1</span>
+        <span id="headerTournamentTitle">CHAOUI-PRO</span>
+      </div>
+
+      <nav class="top-nav" aria-label="التنقل العلوي">
+        <button type="button" class="top-nav-btn active" id="topNavHome" onclick="switchTab('homeTab', this)">الرئيسية</button>
+        <button type="button" class="top-nav-btn" id="topNavPlayer" onclick="goToPlayerPage()">صفحتي</button>
+        <button type="button" class="top-nav-btn" id="topNavNews" onclick="openPlayerSection('news')">الأخبار</button>
+        <button type="button" class="top-nav-btn" id="topNavMatches" onclick="openPlayerSection('overview')">مبارياتي</button>
+        <button type="button" class="top-nav-btn" id="topNavLeague" onclick="openPlayerSection('standings')">البطولة</button>
+      </nav>
+
+      <div class="header-meta">
         <span class="badge" id="appStatusBadge">🟢 شغال</span>
         <span class="badge" id="cloudSyncBadge">🟡 متصل...</span>
-      </div>
-      <div class="header-meta">
-        <span class="badge">⏱️ الجولة: <strong id="roundTimer">15:00</strong></span>
+        <span class="badge">⏱️ <strong id="roundTimer">15:00</strong></span>
         <span class="badge" id="currentUserBadge">زائر</span>
         <a id="headerWhatsappBtn" class="btn-wa btn-sm" href="https://wa.me/212713685314" target="_blank" rel="noopener">
           💬 تواصل مع المنظم
         </a>
+        <button type="button" class="btn-ghost btn-sm hidden" id="tabAdminBtn" onclick="switchTab('adminTab', this)">🛡️ لوحة المنظم</button>
         <button type="button" class="btn-ghost btn-sm" onclick="logout()">خروج</button>
       </div>
     </div>
   </header>
 
   <div class="container">
-    <!-- شاشة الصيانة أو التحديث -->
+    <!-- شاشة الصيانة أو التحديث مع عداد تلقائي لفتح التطبيق -->
     <div id="maintenanceView" class="maintenance-screen hidden" aria-live="polite">
       <div class="maintenance-icon" id="maintenanceIcon">🔄</div>
-      <h1 id="maintenanceHeading" style="color:var(--danger); margin:0 0 10px 0; font-size:1.5rem;">⛔ التطبيق متوقف مؤقتاً</h1>
-      <p id="maintenanceReason" class="hint" style="font-size:0.98rem; max-width:460px; margin:0 auto;">جاري التحديث من طرف المنظم... المرجو الانتظار.</p>
+      <h1 id="maintenanceHeading" style="color:var(--danger); margin:0 0 8px 0; font-size:1.45rem;">⛔ التطبيق متوقف مؤقتاً</h1>
+      <p id="maintenanceReason" class="hint" style="font-size:0.95rem; max-width:460px; margin:0 auto;">جاري التحديث من طرف المنظم... المرجو الانتظار.</p>
+
+      <div id="updateCountdownBox" class="update-countdown-box hidden">
+        <div style="font-size:0.78rem; color:var(--muted); font-weight:700;">⏳ سيُفتح التطبيق تلقائياً بعد:</div>
+        <div id="updateCountdownTimer" class="update-countdown-num">00:00</div>
+      </div>
+
       <div class="maintenance-status-row">
         <span class="badge" id="maintenanceStatePill">وضع الصيانة / التحديث</span>
         <button type="button" class="btn-wa btn-sm" onclick="openOrganizerWhatsapp()">💬 مراسلة المنظم</button>
       </div>
+
       <div class="row" style="max-width:390px; margin:18px auto 0 auto;">
         <input type="password" id="adminUnlockInput" autocomplete="current-password" placeholder="دخول المنظم — أدخل الكود..." />
         <button type="button" class="btn-primary" onclick="unlockFromMaintenance()">دخول المنظم</button>
@@ -59,14 +77,22 @@
 
     <div id="mainAppView">
 
-      <!-- بوابة البداية: بطاقة التسجيل الاحترافية + زري دخول اللاعب والمنظم -->
-      <section id="authSection" class="auth-stack">
+      <!-- رسالة ترحيب متحركة في البداية -->
+      <section class="welcome-hero">
+        <div class="welcome-badge">✨ CHAOUI-PRO ARENA</div>
+        <h1 class="welcome-title">مرحباً بك في البطولة 👋</h1>
+        <p class="welcome-sub">سجّل بطاقتك بسهولة، ادخل إلى صفحتك لمتابعة الأخبار والتفاعل بالإيموجي، وتابع مبارياتك وتواصل مع خصومك.</p>
+      </section>
+
+      <!-- بوابة التسجيل والدخول -->
+      <section id="authSection" class="auth-layout">
         <div class="card pro-register-card" id="registerCard">
-          <div class="pro-reg-top">
+          <div class="card-head-row">
             <div>
               <div class="pro-pill">بطاقة مشاركة رسمية</div>
-              <h2 style="margin-top:6px;">📝 تسجيل لاعب جديد <span class="badge" id="regLockBadge">🟢 مفتوح</span></h2>
+              <h2 style="margin-top:6px;">📝 تسجيل لاعب جديد</h2>
             </div>
+            <span class="badge" id="regLockBadge">🟢 مفتوح</span>
           </div>
 
           <div id="regClosedBox" class="alert-box hidden">🔒 باب التسجيل مقفل حالياً من طرف المنظم.</div>
@@ -108,90 +134,95 @@
           <div id="regResult" class="reg-result"></div>
         </div>
 
-        <!-- تحت بطاقة التسجيل: دخول إلى صفحتي ثم دخول المنظم -->
-        <div class="card entry-actions-card">
+        <div class="card entry-actions-card" id="quickLoginBox">
+          <div class="pro-pill" style="margin-bottom:8px;">دخول سريع إلى صفحتك</div>
           <div class="field" style="margin-bottom:10px;">
             <label for="loginInput">الكود أو نمرة الواتساب أو كود المنظم</label>
-            <input type="text" id="loginInput" placeholder="مثال: PES-101 أو 0712345678 أو كود المنظم..." />
+            <input type="text" id="loginInput" placeholder="مثال: PES-101 أو 0712345678..." />
           </div>
 
-          <button type="button" class="btn-primary full-btn" onclick="handleLogin('player')">
-            🎮 دخول إلى صفحتي
-          </button>
-
-          <button type="button" class="btn-ghost full-btn" style="margin-top:9px; border-color:rgba(255,59,92,0.45); color:#ff9eb0;" onclick="handleLogin('admin')">
-            🛡️ دخول المنظم
-          </button>
+          <div class="auth-btns-grid">
+            <button type="button" class="btn-primary full-btn" onclick="handleLogin('player')">
+              🎮 دخول إلى صفحتي
+            </button>
+            <button type="button" class="btn-ghost full-btn admin-entry-btn" onclick="handleLogin('admin')">
+              🛡️ دخول المنظم
+            </button>
+          </div>
 
           <div class="contact-card" style="margin-top:12px;">
             <div>
-              <div style="font-weight:800; font-size:0.95rem;">📞 المنظم: 0713685314</div>
-              <div class="hint" style="margin:2px 0 0 0; font-size:0.78rem;">لأي استفسار أو مساعدة تواصل مباشرة عبر واتساب</div>
+              <div style="font-weight:800; font-size:0.9rem;">📞 المنظم: 0713685314</div>
+              <div class="hint" style="margin:2px 0 0 0; font-size:0.75rem;">تواصل مباشر عبر واتساب لأي مساعدة</div>
             </div>
-            <button type="button" class="btn-wa" onclick="openOrganizerWhatsapp()">واتساب</button>
+            <button type="button" class="btn-wa btn-sm" onclick="openOrganizerWhatsapp()">واتساب</button>
           </div>
         </div>
       </section>
 
-      <!-- تبويبات التطبيق -->
-      <nav class="tabs" aria-label="أقسام التطبيق">
-        <button type="button" class="tab-btn active" onclick="switchTab('homeTab', this)">📰 الرئيسية والأخبار</button>
-        <button type="button" class="tab-btn" onclick="switchTab('playerTab', this)">👤 صفحة اللاعب</button>
-        <button type="button" class="tab-btn" id="tabGroupsBtn" onclick="switchTab('groupsTab', this)">📊 المجموعات</button>
-        <button type="button" class="tab-btn" id="tabKnockoutBtn" onclick="switchTab('knockoutTab', this)">🏆 الإقصائيات</button>
-        <button type="button" class="tab-btn" id="tabAwardsBtn" onclick="switchTab('awardsTab', this)">⭐ الصدارة والجوائز</button>
-        <button type="button" class="tab-btn hidden" id="tabAdminBtn" style="border-color:rgba(255,59,92,0.55); color:#ff8fa3;" onclick="switchTab('adminTab', this)">🛡️ صفحة المنظم</button>
-      </nav>
-
-      <!-- 1. الصفحة الرئيسية والأخبار + الرقم القياسي للعبة -->
+      <!-- 1. الصفحة الرئيسية -->
       <section id="homeTab" class="tab-content">
-        <div id="homeRecordBanner" class="card record-showcase" style="margin-bottom:15px;"></div>
+        <div id="homeStageBanner" class="card record-showcase" style="margin-bottom:14px;"></div>
 
-        <div class="grid">
-          <div class="card">
-            <h3>📰 أخبار ومستجدات البطولة</h3>
-            <div id="newsFeedContainer"></div>
-          </div>
-          <div class="card">
-            <h3>📌 ملخص سريع للبطولة</h3>
-            <div id="quickSummaryBox"></div>
-            <div class="row" style="margin-top:12px; margin-bottom:0;">
-              <button type="button" class="btn-wa" onclick="openOrganizerWhatsapp()">💬 تواصل مع المنظم (0713685314)</button>
-              <button type="button" class="btn-ghost" onclick="toggleRulesModal(true)">📜 قراءة القواعد</button>
-            </div>
-          </div>
-        </div>
-      </section>
+        <div id="homeLiveFeedCard" class="card" style="margin-bottom:14px;"></div>
 
-      <!-- 2. صفحة اللاعب (بطاقة، مباريات، مراسلات، إعدادات، لعبة تسلية) -->
-      <section id="playerTab" class="tab-content hidden">
-        <div id="playerWorkspace">
-          <div class="card">
-            <h3>👤 صفحة اللاعب</h3>
-            <p class="hint">سجل الدخول عبر زر «دخول إلى صفحتي» بالكود أو نمرة الواتساب للوصول إلى ملفك، المراسلات، الإعدادات، ولعبة التسلية.</p>
+        <div id="homeRecordBanner" class="card record-showcase" style="margin-bottom:14px;"></div>
+
+        <div class="grid" style="margin-bottom:14px;">
+          <div class="card" style="margin-bottom:0;">
+            <h3>⚔️ مبارياتك القادمة</h3>
+            <div id="homeUpcomingMatchesBox"></div>
+          </div>
+
+          <div class="card" style="margin-bottom:0;">
+            <h3>🏅 المتصدرون والهدافون</h3>
+            <div id="homeLeadersBox"></div>
           </div>
         </div>
-      </section>
 
-      <!-- 3. دور المجموعات -->
-      <section id="groupsTab" class="tab-content hidden">
-        <div class="grid" id="groupsContainer"></div>
-      </section>
-
-      <!-- 4. الأدوار الإقصائية -->
-      <section id="knockoutTab" class="tab-content hidden">
         <div class="card">
-          <h2>🏆 شجرة الأدوار الإقصائية</h2>
-          <div class="bracket" id="bracketContainer"></div>
+          <h3>⚡ تنقل سريع</h3>
+          <div class="feature-grid">
+            <button type="button" class="feature-tile" onclick="openPlayerSection('overview')">
+              <span class="ftile-ico">⚔️</span>
+              <span class="ftile-title">مبارياتي</span>
+              <span class="ftile-sub">جدول مبارياتك وإرسال النتائج</span>
+            </button>
+            <button type="button" class="feature-tile" onclick="openPlayerSection('standings')">
+              <span class="ftile-ico">🏆</span>
+              <span class="ftile-title">البطولة والمجموعات</span>
+              <span class="ftile-sub">الترتيب، الإقصائيات، والصدارة</span>
+            </button>
+            <button type="button" class="feature-tile" onclick="openPlayerSection('news')">
+              <span class="ftile-ico">📰</span>
+              <span class="ftile-title">الأخبار والتفاعل</span>
+              <span class="ftile-sub">مستجدات البطولة والتفاعل بالإيموجي</span>
+            </button>
+            <button type="button" class="feature-tile" onclick="openPlayerSection('chat')">
+              <span class="ftile-ico">💬</span>
+              <span class="ftile-title">تواصل اللاعبين</span>
+              <span class="ftile-sub">دردشة مباشرة مع خصومك</span>
+            </button>
+            <button type="button" class="feature-tile" onclick="openPlayerSection('game')">
+              <span class="ftile-ico">🎮</span>
+              <span class="ftile-title">لعبة التسلية</span>
+              <span class="ftile-sub">تحدي النقاط والرقم القياسي</span>
+            </button>
+            <button type="button" class="feature-tile" onclick="openPlayerSection('settings')">
+              <span class="ftile-ico">👤</span>
+              <span class="ftile-title">حسابي وإعداداتي</span>
+              <span class="ftile-sub">معلوماتك، صورتك، والتنبيهات</span>
+            </button>
+          </div>
         </div>
       </section>
 
-      <!-- 5. الصدارة والجوائز -->
-      <section id="awardsTab" class="tab-content hidden">
-        <div class="grid" id="awardsContainer"></div>
+      <!-- 2. صفحة اللاعب المتكاملة -->
+      <section id="playerTab" class="tab-content hidden">
+        <div id="playerWorkspace"></div>
       </section>
 
-      <!-- 6. صفحة المنظم -->
+      <!-- 3. لوحة المنظم -->
       <section id="adminTab" class="tab-content hidden">
         <div id="adminKpiBar" class="kpi-grid" style="margin-bottom:14px;"></div>
 
@@ -199,32 +230,40 @@
           <button type="button" class="subtab-btn active" onclick="switchAdminSection('admGroupsSec', this)">📊 المجموعات والمباريات</button>
           <button type="button" class="subtab-btn" onclick="switchAdminSection('admKnockoutSec', this)">🏆 الإقصائيات</button>
           <button type="button" class="subtab-btn" onclick="switchAdminSection('admPlayersSec', this)">👥 اللاعبون والمصداقية</button>
+          <button type="button" class="subtab-btn" onclick="switchAdminSection('admDisputesSec', this)">⚠️ الاعتراضات والانضباط</button>
           <button type="button" class="subtab-btn" onclick="switchAdminSection('admSettingsSec', this)">⚙️ الإعدادات والتحديث</button>
           <button type="button" class="subtab-btn" onclick="switchAdminSection('admMusicSec', this)">🎵 الموسيقى والأخبار</button>
         </div>
 
-        <!-- أ. قسم دور المجموعات والمباريات للمنظم -->
         <div id="admGroupsSec" class="admin-section">
           <div class="grid">
             <div class="card">
               <h3>🎲 القرعة وتوزيع المجموعات</h3>
-              <p class="hint">وزع اللاعبين على المجموعات أو غير مجموعة أي لاعب يدوياً.</p>
+              <p class="hint">وزع اللاعبين، انقل لاعباً بين المجموعات مع ضبط مبارياته، أو ولد الجدول (ذهاب أو ذهاب وإياب).</p>
               <div class="row">
                 <button type="button" class="btn-blue" onclick="autoDistributeGroups()">🔄 قرعة وتوزيع تلقائي</button>
-                <button type="button" class="btn-warn" onclick="generateGroupMatches()">⚽ توليد مباريات المجموعات</button>
+                <button type="button" class="btn-warn" onclick="generateGroupMatches(false)">⚽ جدول (ذهاب)</button>
+                <button type="button" class="btn-primary" onclick="generateGroupMatches(true)">🔁 جدول (ذهاب وإياب)</button>
+              </div>
+              <div class="row">
+                <select id="movePlayerSelect"></select>
+                <select id="moveTargetGroupSelect">
+                  <option value="A">نقل إلى المجموعة A</option>
+                  <option value="B">نقل إلى المجموعة B</option>
+                </select>
+                <button type="button" class="btn-ghost" onclick="movePlayerAndSyncMatches()">🚚 نقل وضبط الجدول</button>
               </div>
               <div id="adminGroupAssignments"></div>
             </div>
 
             <div class="card">
-              <h3>✅ وقت المباريات، النتائج، والاعتراضات</h3>
-              <p class="hint">حدد وقت فتح المباراة، راجع الاعتراضات، أو اعتمد النتائج مباشرة.</p>
+              <h3>✅ وقت المباريات، المهلة، والنتائج</h3>
+              <p class="hint">حدد وقت المباراة ومهلة حسمها واعتمادها التلقائي، أو اعتمد النتائج وافتح المقفلة عند الحاجة.</p>
               <div id="adminMatchesList"></div>
             </div>
           </div>
         </div>
 
-        <!-- ب. قسم الأدوار الإقصائية للمنظم -->
         <div id="admKnockoutSec" class="admin-section hidden">
           <div class="card">
             <h3>🏆 إدارة الأدوار الإقصائية والتأهيل</h3>
@@ -236,15 +275,28 @@
           </div>
         </div>
 
-        <!-- ج. قسم اللاعبين والأكواد والمصداقية للمنظم -->
         <div id="admPlayersSec" class="admin-section hidden">
           <div class="grid">
             <div class="card">
               <h3>🔑 دليل اللاعبين، المصداقية، والأكواد</h3>
-              <p class="hint">يمكنك إيقاف طرفين من إدخال النتائج عند غياب المصداقية أو إدارة حسابات اللاعبين.</p>
+              <p class="hint">تعديل بيانات لاعب أو تعويض منسحب، تجميد مؤقت، وقوالب واتساب جاهزة.</p>
               <div class="row">
                 <input type="text" id="playerSearchInput" placeholder="ابحث بالاسم، الكود، أو الواتساب..." oninput="renderAll()" />
               </div>
+
+              <div class="card" style="padding:11px; margin-bottom:10px; background:rgba(11,9,4,0.65);">
+                <h4>✏️ تعديل سريع لبيانات لاعب / تعويض منسحب</h4>
+                <div class="row">
+                  <select id="editPlayerSelect" onchange="fillEditPlayerForm()"></select>
+                  <input type="text" id="editPlayerNameInput" placeholder="الاسم الجديد..." />
+                </div>
+                <div class="row" style="margin-bottom:0;">
+                  <input type="text" id="editPlayerIngameInput" placeholder="الاسم داخل اللعبة..." />
+                  <input type="tel" id="editPlayerWaInput" placeholder="رقم الواتساب..." />
+                  <button type="button" class="btn-blue btn-sm" onclick="saveEditedPlayerInfo()">💾 حفظ التعديل</button>
+                </div>
+              </div>
+
               <div id="adminPlayersCodesList"></div>
             </div>
 
@@ -278,18 +330,30 @@
           </div>
         </div>
 
-        <!-- د. قسم الإعدادات والتحديث والقواعد للمنظم -->
+        <div id="admDisputesSec" class="admin-section hidden">
+          <div class="card">
+            <h3>⚠️ قائمة مراجعة الاعتراضات والنزاعات</h3>
+            <p class="hint">جميع المباريات التي تم الاعتراض على نتيجتها في مكان واحد لفض النزاع بسرعة.</p>
+            <div id="adminDisputesList"></div>
+          </div>
+        </div>
+
         <div id="admSettingsSec" class="admin-section hidden">
           <div class="grid">
-            <div class="card" style="border-color:rgba(255,59,92,0.45);">
-              <h3>⚡ التحكم العام وزر التحديث</h3>
+            <div class="card" style="border-color:rgba(245,185,33,0.45);">
+              <h3>⚡ التحكم العام، التحديث المجدول، والتقرير</h3>
               <div class="row">
-                <input type="text" id="updateMsgInput" placeholder="رسالة التحديث للاعبين (مثال: جاري تحديث البطولة، المرجو الانتظار)..." />
-                <button type="button" class="btn-danger" onclick="triggerAppUpdateLock()">🔄 تحديث</button>
+                <input type="text" id="updateMsgInput" placeholder="رسالة التحديث أو الصيانة..." />
+                <input type="number" id="updateDurationMinutes" placeholder="مدة التحديث (دقائق)" value="5" min="0" style="max-width:130px;" />
               </div>
               <div class="row">
-                <button type="button" class="btn-danger" onclick="toggleAppPower(false)">⛔ إيقاف التطبيق</button>
-                <button type="button" class="btn-primary" onclick="toggleAppPower(true)">🟢 تشغيل التطبيق</button>
+                <input type="datetime-local" id="scheduledUpdateAtInput" title="جدولة بدء التحديث مسبقاً" />
+                <button type="button" class="btn-ghost btn-sm" onclick="scheduleMaintenanceWindow()">🗓️ جدولة تحديث</button>
+              </div>
+              <div class="row">
+                <button type="button" class="btn-danger" onclick="triggerAppUpdateLock()">🔄 تفعيل التحديث الآن</button>
+                <button type="button" class="btn-primary" onclick="toggleAppPower(true)">🟢 فتح التطبيق الآن</button>
+                <button type="button" class="btn-ghost" onclick="toggleAppPower(false)">⛔ إيقاف مؤقت</button>
               </div>
               <div class="row">
                 <button type="button" class="btn-warn" onclick="toggleChatFeature()">💬 تفعيل / إيقاف المراسلات</button>
@@ -298,6 +362,14 @@
               <div class="row">
                 <button type="button" class="btn-warn" onclick="toggleRegistrationLock()">🔒 فتح / قفل التسجيل</button>
                 <button type="button" class="btn-ghost" onclick="toggleRulesVisibility()">👁️ إظهار / إخفاء القواعد</button>
+              </div>
+              <div class="row">
+                <select id="stageSelect" onchange="setTournamentStage(this.value)">
+                  <option value="المجموعات">المرحلة: المجموعات</option>
+                  <option value="الإقصائيات">المرحلة: الإقصائيات</option>
+                  <option value="النهائي">المرحلة: النهائي</option>
+                </select>
+                <button type="button" class="btn-blue" onclick="exportTournamentReport()">📥 تصدير تقرير البطولة</button>
               </div>
               <div class="row">
                 <input type="text" id="tournamentNameInput" placeholder="اسم البطولة الجديد..." />
@@ -319,7 +391,7 @@
 
             <div class="card">
               <h3>📜 تحرير قواعد البطولة</h3>
-              <p class="hint">القواعد التي تكتبها هنا تظهر للاعبين عند الضغط على «قواعد» في الأسفل (أو يمكنك إخفاؤها).</p>
+              <p class="hint">القواعد التي تكتبها هنا تظهر للاعبين عند الضغط على «قواعد» (أو يمكنك إخفاؤها).</p>
               <div class="row">
                 <textarea id="rulesEditorInput" rows="7" placeholder="اكتب قواعد البطولة هنا..."></textarea>
               </div>
@@ -330,11 +402,10 @@
           </div>
         </div>
 
-        <!-- هـ. قسم الموسيقى والأخبار للمنظم -->
         <div id="admMusicSec" class="admin-section hidden">
           <div class="grid">
             <div class="card">
-              <h3>📢 نشر خبر أو إعلان جديد</h3>
+              <h3>📢 نشر خبر، تثبيت إعلان، أو إعلان لمجموعة</h3>
               <div class="row">
                 <input type="text" id="bannerInput" placeholder="إعلان الشريط العلوي..." />
                 <button type="button" class="btn-blue" onclick="updateBanner()">تحديث الشريط</button>
@@ -343,7 +414,18 @@
                 <input type="text" id="newsTitleInput" placeholder="عنوان الخبر..." />
                 <input type="text" id="newsBodyInput" placeholder="تفاصيل الخبر..." />
               </div>
-              <button type="button" class="btn-primary full-btn" onclick="publishNewsItem()">➕ إضافة خبر للرئيسية</button>
+              <div class="row">
+                <select id="newsTargetGroupSelect">
+                  <option value="ALL">لكل اللاعبين</option>
+                  <option value="A">المجموعة A فقط</option>
+                  <option value="B">المجموعة B فقط</option>
+                </select>
+                <label class="check-row" style="margin:0;">
+                  <input type="checkbox" id="newsPinnedCheck" />
+                  <span>تثبيت في الأعلى 📌</span>
+                </label>
+              </div>
+              <button type="button" class="btn-primary full-btn" onclick="publishNewsItem()">➕ نشر خبر للاعبين</button>
             </div>
 
             <div class="card">
@@ -363,7 +445,10 @@
             </div>
 
             <div class="card">
-              <h3>📜 سجل العمليات</h3>
+              <h3>📜 سجل العمليات المفلتر</h3>
+              <div class="row">
+                <input type="text" id="logFilterInput" placeholder="ابحث في السجل (مباراة، نقل، إيقاف، خبر...)" oninput="renderAll()" />
+              </div>
               <div class="log-box" id="auditLogBox"></div>
             </div>
           </div>
@@ -384,14 +469,16 @@
     </div>
   </div>
 
-  <!-- الشريط السفلي -->
+  <!-- إشعار خفيف أنيق -->
+  <div id="toastBanner" class="toast-banner hidden" role="status" aria-live="polite"></div>
+
+  <!-- شريط التحكم والموسيقى + التنقل السفلي -->
   <footer class="bottom-dock">
-    <div class="dock-inner">
+    <div class="dock-music-strip">
       <div class="dock-actions">
         <button type="button" id="footerRulesBtn" class="btn-ghost btn-sm" onclick="toggleRulesModal(true)">📜 قواعد</button>
-        <button type="button" class="btn-wa btn-sm" onclick="openOrganizerWhatsapp()">💬 تواصل مع المنظم</button>
+        <button type="button" class="btn-wa btn-sm" onclick="openOrganizerWhatsapp()">💬 المنظم</button>
       </div>
-
       <div class="music-mini">
         <span class="badge">🔄 تلقائي</span>
         <span id="trackTitle" class="track-label">01. Track 1 — Chaoui Mix</span>
@@ -399,6 +486,29 @@
         <span class="badge" id="trackTimer">00:00</span>
       </div>
     </div>
+
+    <nav class="mobile-bottom-nav" aria-label="التنقل السفلي">
+      <button type="button" class="bnav-btn active" id="bnavHome" onclick="switchTab('homeTab', this)">
+        <span class="bnav-ico">🏠</span>
+        <span>الرئيسية</span>
+      </button>
+      <button type="button" class="bnav-btn" id="bnavPlayer" onclick="goToPlayerPage()">
+        <span class="bnav-ico">👤</span>
+        <span>صفحتي <span class="tab-notify-dot hidden" id="playerTabAlertDot"></span></span>
+      </button>
+      <button type="button" class="bnav-btn" id="bnavMatches" onclick="openPlayerSection('overview')">
+        <span class="bnav-ico">⚔️</span>
+        <span>مبارياتي</span>
+      </button>
+      <button type="button" class="bnav-btn" id="bnavChat" onclick="openPlayerSection('chat')">
+        <span class="bnav-ico">💬</span>
+        <span>المحادثات</span>
+      </button>
+      <button type="button" class="bnav-btn" id="bnavMore" onclick="openPlayerSection('more')">
+        <span class="bnav-ico">☰</span>
+        <span>المزيد</span>
+      </button>
+    </nav>
   </footer>
 
   <script src="js/music.js"></script>
